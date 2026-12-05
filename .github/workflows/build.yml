@@ -1,0 +1,101 @@
+name: 펌웨어 빌드 & 설치 사이트 배포
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  SKETCH: firmware/HwangnamMeal
+  ESP32_CORE: "2.0.17"
+  ESP32_INDEX: https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+  FQBN: esp32:esp32:esp32s3:PSRAM=opi,FlashMode=qio,FlashSize=16M,CDCOnBoot=default,USBMode=hwcdc
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 도구 설치
+        run: pip install freetype-py esptool==4.8.1
+
+      - name: 폰트 생성 (Pretendard → VLW)
+        run: |
+          mkdir -p /tmp/font && cd /tmp/font
+          npm pack pretendard@1.3.9 >/dev/null && tar xzf pretendard-*.tgz
+          cd "$GITHUB_WORKSPACE"
+          python tools/make_fonts.py --font-dir /tmp/font/package/dist/public/static/alternative --sketch "$SKETCH"
+
+      - name: 버전 파일
+        run: |
+          VERSION="1.0.${GITHUB_RUN_NUMBER}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "#define FW_VERSION \"$VERSION\"" > "$SKETCH/version.h"
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - name: ESP32 코어 & 라이브러리
+        run: |
+          arduino-cli core update-index --additional-urls "$ESP32_INDEX"
+          arduino-cli core install "esp32:esp32@$ESP32_CORE" --additional-urls "$ESP32_INDEX"
+          arduino-cli lib install "LovyanGFX@1.1.16" "ArduinoJson@7.2.1"
+
+      - name: 컴파일
+        run: |
+          arduino-cli compile --fqbn "$FQBN" \
+            --build-property "upload.maximum_size=8388608" \
+            --output-dir build "$SKETCH" --warnings default
+          ls -la build
+
+      - name: 단일 바이너리 합치기 + 사이트 준비
+        run: |
+          BOOT_APP0=$(find ~/.arduino15/packages/esp32/hardware/esp32 -name boot_app0.bin | head -1)
+          mkdir -p _site
+          cp -r site/* _site/
+          python -m esptool --chip esp32s3 merge_bin -o _site/hwangnam-meal.bin \
+            --flash_mode keep --flash_freq keep --flash_size 16MB \
+            0x0 build/HwangnamMeal.ino.bootloader.bin \
+            0x8000 build/HwangnamMeal.ino.partitions.bin \
+            0xe000 "$BOOT_APP0" \
+            0x10000 build/HwangnamMeal.ino.bin
+          cat > _site/manifest.json <<EOF
+          {
+            "name": "황남초 급식 디스플레이",
+            "version": "$VERSION",
+            "home_assistant_domain": "",
+            "new_install_prompt_erase": true,
+            "new_install_improv_wait_time": 20,
+            "builds": [
+              { "chipFamily": "ESP32-S3", "parts": [ { "path": "hwangnam-meal.bin", "offset": 0 } ] }
+            ]
+          }
+          EOF
+          ls -la _site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>황남초 급식 디스플레이 · 웹 설치</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css">
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+  :root{
+    --bg:#0b0718; --ink:#fff; --sub:rgba(255,255,255,.68); --line:rgba(255,255,255,.12);
+    --pink:#ff8fa3; --gold:#ffd39a; --mint:#4be8b6; --sky:#74b5ff; --violet:#c69aff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font-family:Pretendard,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  body{min-height:100vh;overflow-x:hidden}
+  .aurora{position:fixed;inset:-20vmax;z-index:-1;filter:blur(60px);opacity:.75;
+    background:
+      radial-gradient(40vmax 40vmax at 15% 20%, #7a2048 0%, transparent 60%),
+      radial-gradient(35vmax 35vmax at 85% 10%, #4b1e83 0%, transparent 60%),
+      radial-gradient(40vmax 40vmax at 70% 90%, #0f5c55 0%, transparent 60%),
+      radial-gradient(30vmax 30vmax at 20% 85%, #153e8a 0%, transparent 60%);
+    animation:drift 22s ease-in-out infinite alternate}
+  @keyframes drift{to{transform:translate(4vmax,-3vmax) rotate(8deg)}}
+  .wrap{max-width:1120px;margin:0 auto;padding:40px 24px 80px}
+  header{display:flex;align-items:center;gap:12px;color:var(--sub);font-weight:600}
+  header .dot{width:10px;height:10px;border-radius:50%;background:var(--mint);box-shadow:0 0 12px var(--mint)}
+  .hero{display:grid;grid-template-columns:1.05fr .95fr;gap:56px;align-items:center;margin-top:48px}
+  h1{font-size:clamp(36px,5vw,60px);line-height:1.08;margin:0 0 18px;font-weight:800;letter-spacing:-.02em}
+  h1 em{font-style:normal;background:linear-gradient(90deg,var(--pink),var(--gold));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .lead{font-size:19px;line-height:1.65;color:var(--sub);margin:0 0 30px}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:34px}
+  .chip{padding:7px 13px;border:1px solid var(--line);border-radius:999px;font-size:14px;color:var(--sub);background:rgba(255,255,255,.04)}
+  .install{padding:26px;border-radius:24px;background:rgba(255,255,255,.06);border:1px solid var(--line);backdrop-filter:blur(14px)}
+  .install h2{margin:0 0 6px;font-size:20px}
+  .install p{margin:0 0 18px;color:var(--sub);font-size:15px;line-height:1.6}
+  .btn{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:10px;padding:16px 26px;border-radius:16px;font-weight:800;font-size:18px;color:#1e0f2e;
+    background:linear-gradient(135deg,#ffd39a,#ff8fa3 60%,#c69aff);box-shadow:0 10px 30px rgba(255,143,163,.35);transition:transform .15s, box-shadow .15s}
+  .btn:hover{transform:translateY(-2px);box-shadow:0 14px 36px rgba(255,143,163,.5)}
+  .warn{display:block;padding:14px 16px;border-radius:14px;background:rgba(255,107,107,.14);border:1px solid rgba(255,107,107,.35);color:#ffd0d0;font-size:15px;line-height:1.55}
+  .meta{margin-top:14px;font-size:13px;color:var(--sub)}
+  .device{position:relative;justify-self:center;width:min(440px,90vw);aspect-ratio:1;border-radius:34px;padding:22px;
+    background:linear-gradient(145deg,#d9dce3,#8b9099 45%,#e8eaef 70%,#9aa0a8);box-shadow:0 40px 80px rgba(0,0,0,.6), inset 0 2px 0 rgba(255,255,255,.7);
+    transform:perspective(1200px) rotateY(-12deg) rotateX(4deg);transition:transform .6s}
+  .device:hover{transform:perspective(1200px) rotateY(-4deg) rotateX(2deg)}
+  .device .bezel{width:100%;height:100%;border-radius:16px;background:#000;padding:10px;box-shadow:inset 0 0 0 2px #111}
+  .device img{width:100%;height:100%;display:block;border-radius:6px;image-rendering:auto}
+  .device::after{content:"";position:absolute;inset:22px;border-radius:16px;pointer-events:none;
+    background:linear-gradient(125deg,rgba(255,255,255,.16) 0%,rgba(255,255,255,0) 38%)}
+  .glowring{position:absolute;inset:-60px;z-index:-1;border-radius:50%;background:radial-gradient(closest-side,rgba(255,143,163,.35),transparent)}
+  section{margin-top:96px}
+  section h2.title{font-size:30px;margin:0 0 8px;letter-spacing:-.01em}
+  section p.desc{color:var(--sub);margin:0 0 28px;font-size:16px}
+  .steps{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+  .step{padding:22px;border-radius:20px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
+  .step b{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:10px;margin-bottom:14px;color:#1e0f2e;font-weight:800;background:var(--gold)}
+  .step:nth-child(2) b{background:var(--pink)} .step:nth-child(3) b{background:var(--violet)} .step:nth-child(4) b{background:var(--mint)}
+  .step h3{margin:0 0 8px;font-size:17px} .step p{margin:0;color:var(--sub);font-size:14.5px;line-height:1.6}
+  .gallery{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+  .shot{margin:0;border-radius:20px;overflow:hidden;border:1px solid var(--line);background:#000;transition:transform .2s}
+  .shot:hover{transform:translateY(-4px)}
+  .shot img{width:100%;display:block}
+  .shot figcaption{padding:12px 16px;font-size:14px;color:var(--sub);background:rgba(255,255,255,.04)}
+  details{border:1px solid var(--line);border-radius:16px;padding:16px 20px;margin-bottom:12px;background:rgba(255,255,255,.04)}
+  summary{cursor:pointer;font-weight:700;font-size:16px}
+  details p,details li{color:var(--sub);line-height:1.7;font-size:15px}
+  kbd{padding:2px 7px;border-radius:6px;border:1px solid var(--line);background:rgba(255,255,255,.08);font-family:inherit;font-size:13px}
+  footer{margin-top:80px;color:var(--sub);font-size:13px;line-height:1.8;border-top:1px solid var(--line);padding-top:24px}
+  @media (max-width:880px){.hero{grid-template-columns:1fr}.steps{grid-template-columns:1fr 1fr}.gallery{grid-template-columns:1fr 1fr}.device{transform:none}}
+</style>
+</head>
+<body>
+<div class="aurora"></div>
+<div class="wrap">
+  <header><span class="dot"></span>황남초등학교 · 메이커 교실</header>
+
+  <div class="hero">
+    <div>
+      <h1>오늘의 급식을<br><em>4인치 화면</em>에 띄우세요</h1>
+      <p class="lead">ESP32-S3 4인치 터치 디스플레이를 USB로 꽂고 버튼 한 번이면 끝. 프로그램 설치 없이 브라우저에서 바로 펌웨어를 굽고 Wi-Fi까지 연결합니다.</p>
+      <div class="chips">
+        <span class="chip">🍚 NEIS 실시간 급식</span><span class="chip">🔥 칼로리·영양 정보</span>
+        <span class="chip">👆 밀어서 다음 급식</span><span class="chip">🌙 밤에는 자동 밝기 낮춤</span>
+      </div>
+      <div class="install">
+        <h2>USB로 바로 설치</h2>
+        <p>디스플레이를 USB-C 케이블로 컴퓨터에 연결한 뒤 버튼을 누르세요.</p>
+        <esp-web-install-button manifest="manifest.json">
+          <button class="btn" slot="activate">⚡ 디스플레이에 설치하기</button>
+          <span class="warn" slot="unsupported">이 브라우저는 USB 설치를 지원하지 않아요. <b>PC/Mac의 크롬(Chrome) 또는 엣지(Edge)</b>로 열어 주세요. (모바일·사파리·파이어폭스 불가)</span>
+          <span class="warn" slot="not-allowed">보안 연결(https)에서만 설치할 수 있어요.</span>
+        </esp-web-install-button>
+        <div class="meta" id="ver">펌웨어 정보를 불러오는 중…</div>
+      </div>
+    </div>
+    <div class="device"><div class="glowring"></div><div class="bezel"><img src="img/intro.gif" alt="급식 화면 미리보기"></div></div>
+  </div>
+
+  <section>
+    <h2 class="title">설치는 이렇게</h2>
+    <p class="desc">처음 한 번만 하면, 이후에는 전원만 꽂으면 자동으로 급식이 나와요.</p>
+    <div class="steps">
+      <div class="step"><b>1</b><h3>USB 연결</h3><p>데이터 전송이 되는 USB-C 케이블로 디스플레이와 컴퓨터를 연결합니다.</p></div>
+      <div class="step"><b>2</b><h3>설치 버튼</h3><p>위의 <kbd>디스플레이에 설치하기</kbd>를 누르고 목록에서 포트(USB JTAG/serial 또는 CH340 등)를 고릅니다.</p></div>
+      <div class="step"><b>3</b><h3>INSTALL</h3><p><kbd>Install</kbd> → <kbd>Next</kbd>를 누르면 1~3분 동안 펌웨어가 설치됩니다. 창을 닫지 마세요.</p></div>
+      <div class="step"><b>4</b><h3>Wi-Fi 연결</h3><p>설치가 끝나면 나오는 <kbd>Connect to Wi-Fi</kbd>에서 와이파이 이름과 비밀번호를 넣으면 끝!</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="title">화면 미리보기</h2>
+    <p class="desc">요일마다 색이 바뀌고, 음식 종류에 맞는 아이콘이 자동으로 붙어요. (예시 화면)</p>
+    <div class="gallery">
+      <figure class="shot"><img src="img/meal_today.png" alt=""><figcaption>오늘의 급식 · 칼로리 링 · 알레르기 번호</figcaption></figure>
+      <figure class="shot"><img src="img/meal_tomorrow.png" alt=""><figcaption>밀어서 내일 급식 보기</figcaption></figure>
+      <figure class="shot"><img src="img/meal_wed.png" alt=""><figcaption>요일별 테마 색상</figcaption></figure>
+      <figure class="shot"><img src="img/nomeal.png" alt=""><figcaption>주말·방학엔 큰 시계 + 다음 급식 예고</figcaption></figure>
+      <figure class="shot"><img src="img/wifi.png" alt=""><figcaption>처음 켰을 때 Wi-Fi 안내</figcaption></figure>
+      <figure class="shot"><img src="img/splash.png" alt=""><figcaption>부팅 화면</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="title">사용 방법 & 문제 해결</h2>
+    <p class="desc">&nbsp;</p>
+    <details><summary>👆 화면 조작</summary>
+      <ul><li>왼쪽으로 밀기: 다음 급식 / 오른쪽으로 밀기: 이전 급식</li>
+      <li>1분 동안 손대지 않으면 오늘(또는 다음) 급식으로 자동 복귀</li>
+      <li>화면을 <b>2초 길게 누르면</b> 급식 정보를 새로 불러옵니다 (평소엔 30분마다 자동 갱신)</li>
+      <li>오후 1시 30분이 지나면 다음 날 급식을 먼저 보여 줍니다.</li></ul></details>
+    <details><summary>🔌 포트 목록에 아무것도 안 보여요</summary>
+      <ul><li>충전 전용 케이블이 아닌 <b>데이터 케이블</b>인지 확인하세요.</li>
+      <li>보드 뒷면 <kbd>BOOT</kbd> 버튼을 누른 채로 USB를 꽂은 뒤 다시 시도해 보세요.</li>
+      <li>윈도우에서 CH340 포트가 안 보이면 CH340 드라이버를 설치하세요.</li></ul></details>
+    <details><summary>📶 Wi-Fi 연결이 안 돼요</summary>
+      <ul><li>ESP32는 <b>2.4GHz</b> Wi-Fi만 연결됩니다. (5GHz 전용 불가)</li>
+      <li>아이디/비밀번호를 웹 페이지에서 입력하는 방식(캡티브 포털)이나 기업용(802.1X) Wi-Fi는 쓸 수 없어요. 휴대폰 핫스폿이나 일반 공유기 Wi-Fi를 사용하세요.</li>
+      <li>Wi-Fi를 바꾸려면 USB를 연결하고 이 페이지에서 다시 <kbd>디스플레이에 설치하기</kbd> → <kbd>Change Wi-Fi</kbd>를 누르세요.</li></ul></details>
+    <details><summary>🖥️ 설치는 됐는데 화면이 안 나와요</summary>
+      <ul><li>이 펌웨어는 <b>ESP32-4848S040 (Guition/Sunton, ST7701S + GT911, 480×480)</b> 보드용입니다.</li>
+      <li>전원을 뽑았다 다시 꽂아 보세요. 그래도 검은 화면이면 보드 모델(뒷면 인쇄)을 확인해 주세요.</li></ul></details>
+    <details><summary>🏫 다른 학교 급식을 보고 싶어요</summary>
+      <p>펌웨어 소스의 <kbd>OFFICE_CODE</kbd>·<kbd>SCHOOL_CODE</kbd> 값을 바꾸면 됩니다. (황남초: R10 / 8771108)</p></details>
+  </section>
+
+  <footer>
+    급식 데이터: 교육부 NEIS 교육정보 개방 포털 (open.neis.go.kr) · 글꼴: Pretendard (SIL OFL 1.1)<br>
+    설치 도구: ESP Web Tools · 그래픽: LovyanGFX · 황남초등학교 메이커 교육
+  </footer>
+</div>
+<script>
+fetch('manifest.json',{cache:'no-store'}).then(r=>r.json()).then(m=>{
+  document.getElementById('ver').textContent = `펌웨어 v${m.version} · ESP32-S3 (N16R8) · 설치 시간 약 1~3분`;
+}).catch(()=>{document.getElementById('ver').textContent='펌웨어 빌드가 아직 준비되지 않았어요.';});
+</script>
+</body>
+</html>
