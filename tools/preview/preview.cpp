@@ -136,6 +136,7 @@ int main(int argc, char** argv) {
   ui::renderQR(s, 1, links[0]); dump(s, out + "/qr.rgb");
   ui::renderSettings(s, 1, true, "Hwangnam_2G", "http://192.168.0.37", "4821", "1.0.3"); dump(s, out + "/settings.rgb");
 
+  ui::renderClockBase(s, 0); ui::drawClock(s, 0, true, 10, 8, 37, "12월 6일 일요일"); dump(s, out + "/clock.rgb");
   {  // 기사 읽기: 예시 HTML을 해석해 그림과 함께 표시
     std::string html = "<html><head><meta charset=\"utf-8\"><meta property=\"og:image\" content=\"https://img.example.com/a.jpg\">"
       "<meta property=\"og:description\" content=\"요약 문장\"><style>p{color:red}</style><script>var x='<p>가짜 문단입니다 가짜 문단입니다 가짜 문단입니다</p>';</script></head><body>"

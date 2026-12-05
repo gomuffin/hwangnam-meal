@@ -36,7 +36,7 @@ class RgbPanel {
     cfg.timings.flags.pclk_active_neg = t.pclkActiveNeg ? 1 : 0;
     cfg.data_width = 16;
     cfg.bits_per_pixel = 16;
-    cfg.num_fbs = 1;
+    cfg.num_fbs = 2;  // 화면 버퍼 2장: 다 그린 뒤 화면 주기에 맞춰 바꿔 끼움 (이전·현재 화면이 섞여 보이지 않게)
     cfg.bounce_buffer_size_px = w * bounceLines;  // 흔들림 방지의 핵심. 클수록 Wi-Fi 등에 밀려도 줄이 깨지지 않음 (w*h의 약수여야 함)
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 3, 0)
     cfg.dma_burst_size = 64;
@@ -54,6 +54,12 @@ class RgbPanel {
     if (esp_lcd_new_rgb_panel(&cfg, &panel_) != ESP_OK) return false;
     if (esp_lcd_panel_reset(panel_) != ESP_OK) return false;
     if (esp_lcd_panel_init(panel_) != ESP_OK) return false;
+    void *a = nullptr, *b = nullptr;
+    if (esp_lcd_rgb_panel_get_frame_buffer(panel_, 2, &a, &b) == ESP_OK && a && b) {
+      fb_[0] = (uint16_t*)a;
+      fb_[1] = (uint16_t*)b;
+      back_ = 1;
+    }
     return true;
   }
   // 화면 전송이 밀려 그림이 어긋났을 때 다음 화면 주기에 맞춰 다시 시작 (정상일 때는 영향 없음)
@@ -62,7 +68,11 @@ class RgbPanel {
   }
   // buf: w*h 크기의 16비트 프레임 전체
   void pushFull(const uint16_t* buf) {
-    if (panel_) esp_lcd_panel_draw_bitmap(panel_, 0, 0, w_, h_, buf);
+    if (!panel_) return;
+    if (!fb_[0]) { esp_lcd_panel_draw_bitmap(panel_, 0, 0, w_, h_, buf); return; }
+    memcpy(fb_[back_], buf, (size_t)w_ * h_ * 2);                          // 보이지 않는 쪽에 그리고
+    esp_lcd_panel_draw_bitmap(panel_, 0, 0, w_, h_, fb_[back_]);           // 다음 화면 주기에 바꿔 끼움
+    back_ ^= 1;
   }
   // buf(프레임 전체) 중 일부 영역만 화면에 반영
   void pushRect(const uint16_t* buf, int x, int y, int w, int h) {
@@ -72,12 +82,19 @@ class RgbPanel {
     if (x + w > w_) w = w_ - x;
     if (y + h > h_) h = h_ - y;
     if (w <= 0 || h <= 0) return;
+    if (fb_[0]) {  // 두 버퍼에 모두 반영해 내용이 어긋나지 않게 함
+      for (int k = 0; k < 2; k++)
+        for (int yy = y; yy < y + h; yy++) memcpy(fb_[k] + yy * w_ + x, buf + yy * w_ + x, (size_t)w * 2);
+      return;
+    }
     for (int yy = y; yy < y + h; yy++) esp_lcd_panel_draw_bitmap(panel_, x, yy, x + w, yy + 1, buf + yy * w_ + x);
   }
 
  private:
   template <class T> static void setPin(T& dst, int v) { dst = (T)v; }  // SDK 버전에 따라 핀 자료형이 달라도 동작
   esp_lcd_panel_handle_t panel_ = nullptr;
+  uint16_t* fb_[2] = {nullptr, nullptr};
+  int back_ = 0;
   int w_ = 0, h_ = 0;
 };
 

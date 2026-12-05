@@ -7,12 +7,12 @@ namespace ui {
 static constexpr bool WIDE = (W >= 700);
 
 // ============================================================ 메뉴
-enum MenuId { MI_MEAL, MI_SCHED, MI_NEWS, MI_TIMER, MI_PICK, MI_GAME, MI_LINKS, MI_SETTINGS, MI_COUNT };
+enum MenuId { MI_MEAL, MI_SCHED, MI_NEWS, MI_CLOCK, MI_TIMER, MI_PICK, MI_GAME, MI_LINKS, MI_SETTINGS, MI_COUNT };
 
 inline Btn menuRect(int i) {
   if (WIDE) {
-    const int w = (W - 40 - 3 * 14) / 4, h = 168;
-    return {20 + (i % 4) * (w + 14), 112 + (i / 4) * (h + 14), w, h};
+    const int w = (W - 40 - 4 * 12) / 5, h = 168;
+    return {20 + (i % 5) * (w + 12), 112 + (i / 5) * (h + 14), w, h};
   }
   const int w = 140, h = 112;
   return {16 + (i % 3) * (w + 14), 100 + (i / 3) * (h + 10), w, h};
@@ -46,6 +46,15 @@ inline void menuIcon(Spr& s, MenuId id, int cx, int cy, int r) {
       s.fillRect(X(-6.5f), Y(5.2f), Z(9), Z(1.6f), bg);
       break;
     }
+    case MI_CLOCK: {  // 시계
+      const uint32_t bg = 0x5C7CFA;
+      iconBase(s, cx, cy, r, bg);
+      s.fillSmoothCircle(X(0), Y(0), Z(9.5f), WHITE);
+      s.fillSmoothCircle(X(0), Y(0), Z(7.3f), bg);
+      s.drawWideLine(X(0), Y(0), X(0), Y(-5), 0.9f * k, WHITE);
+      s.drawWideLine(X(0), Y(0), X(4), Y(2.5f), 0.9f * k, WHITE);
+      break;
+    }
     case MI_GAME: {  // 풍선
       const uint32_t bg = 0x15AABF;
       iconBase(s, cx, cy, r, bg);
@@ -69,7 +78,7 @@ inline void renderMenu(Spr& s, int wday, const std::string& date, int hh, int mm
     snprintf(b, sizeof b, "%02d:%02d", hh % 100, mm % 100);
     text(s, FONT_HEAD, b, W - 22, ty, th.accent2, TD::middle_right);
   }
-  static const char* NAMES[MI_COUNT] = {"급식", "오늘 일정", "뉴스", "타이머", "발표 뽑기", "게임", "바로가기", "설정"};
+  static const char* NAMES[MI_COUNT] = {"급식", "오늘 일정", "뉴스", "시계", "타이머", "발표 뽑기", "게임", "바로가기", "설정"};
   for (int i = 0; i < MI_COUNT; i++) {
     Btn b = menuRect(i);
     softShadow(s, b.x, b.y + 8, b.w, b.h, 22, 18, 70);
@@ -246,6 +255,61 @@ inline void renderArticle(Spr& s, int wday, const std::vector<ArtRow>& rows, int
   for (int i = 0; i < 4; i++) {
     bool off = (i == 1 && page <= 0) || (i == 2 && page >= pages - 1);
     button(s, artBtn(i), LB[i], FONT_LABEL, WHITE, off ? 16 : 40, off ? mix(WHITE, th.bottom, 0.6f) : WHITE);
+  }
+}
+
+// ============================================================ 시계
+static constexpr int CK_CX = WIDE ? 232 : W / 2, CK_CY = WIDE ? 252 : 204, CK_R = WIDE ? 186 : 148;
+
+// 바탕과 눈금 (한 번만 그림)
+inline void renderClockBase(Spr& s, int wday) {
+  const Theme& th = themeFor(wday);
+  drawBackground(s, th, 7373u);
+  homeButton(s);
+  glow(s, CK_CX, CK_CY, CK_R * 1.25f, th.accent, 45);
+  blendRoundRect(s, CK_CX - CK_R, CK_CY - CK_R, CK_R * 2, CK_R * 2, CK_R, 0x000000, 70, 90);
+  strokeRoundRect(s, CK_CX - CK_R, CK_CY - CK_R, CK_R * 2, CK_R * 2, CK_R, WHITE, 150, 60, 1.6f);
+  for (int i = 0; i < 60; i++) {
+    float a = i * 0.10471976f;
+    float sx = sinf(a), cy = -cosf(a);
+    bool hour = (i % 5 == 0);
+    float r0 = CK_R - (hour ? 22 : 12), r1 = CK_R - 6;
+    s.drawWideLine((int)(CK_CX + sx * r0), (int)(CK_CY + cy * r0), (int)(CK_CX + sx * r1), (int)(CK_CY + cy * r1), hour ? 2.2f : 0.9f,
+                   hour ? WHITE : mix(WHITE, th.bottom, 0.5f));
+  }
+  static const char* NUM[4] = {"12", "3", "6", "9"};
+  for (int i = 0; i < 4; i++) {
+    float a = i * 1.5707963f;
+    text(s, FONT_LABEL, NUM[i], (int)(CK_CX + sinf(a) * (CK_R - 44)), (int)(CK_CY - cosf(a) * (CK_R - 44)) + 1, mix(WHITE, th.bottom, 0.15f), TD::middle_center);
+  }
+  if (WIDE) text(s, FONT_SMALL, "황남초등학교", W - 24, 30, th.accent2, TD::middle_right);
+}
+// 바늘과 숫자 시계 (base를 복사한 뒤 호출)
+inline void drawClock(Spr& s, int wday, bool valid, int hh, int mm, int ss, const std::string& date) {
+  const Theme& th = themeFor(wday);
+  if (valid) {
+    float ah = ((hh % 12) + mm / 60.f) * 0.5235988f, am = (mm + ss / 60.f) * 0.10471976f, as = ss * 0.10471976f;
+    auto hand = [&](float a, float len, float back, float wd, uint32_t c) {
+      s.drawWideLine((int)(CK_CX - sinf(a) * back), (int)(CK_CY + cosf(a) * back), (int)(CK_CX + sinf(a) * len), (int)(CK_CY - cosf(a) * len), wd, c);
+    };
+    hand(ah, CK_R * 0.50f, 10, 4.5f, WHITE);
+    hand(am, CK_R * 0.74f, 12, 3.0f, WHITE);
+    hand(as, CK_R * 0.80f, 22, 1.2f, th.accent2);
+    s.fillSmoothCircle(CK_CX, CK_CY, 8, th.accent2);
+    s.fillSmoothCircle(CK_CX, CK_CY, 3, WHITE);
+  }
+  char b[16], c[8];
+  if (valid) { snprintf(b, sizeof b, "%02d:%02d", hh % 100, mm % 100); snprintf(c, sizeof c, "%02d", ss % 100); }
+  else { snprintf(b, sizeof b, "--:--"); snprintf(c, sizeof c, "--"); }
+  if (WIDE) {
+    const int x = 612;
+    text(s, FONT_CLOCK, b, x, 196, WHITE, TD::middle_center);
+    text(s, FONT_TITLE, std::string(c) + "초", x, 290, th.accent2, TD::middle_center);
+    text(s, FONT_HEAD, valid ? date : std::string("시간을 맞추는 중이에요"), x, 356, mix(WHITE, th.bottom, 0.1f), TD::middle_center);
+  } else {
+    std::string t = std::string(b) + ":" + c;
+    text(s, FONT_TITLE, t, W / 2, 398, WHITE, TD::middle_center);
+    text(s, FONT_LABEL, valid ? date : std::string("시간을 맞추는 중이에요"), W / 2, 442, th.accent2, TD::middle_center);
   }
 }
 

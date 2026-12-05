@@ -55,9 +55,9 @@ std::vector<Page> pages;
 int curPage = 0, homePage = 0, builtDay = -1;
 
 // 메뉴에서 여는 앱
-enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS, APP_NEWS, APP_GAME, APP_ARTICLE };
+enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS, APP_NEWS, APP_GAME, APP_ARTICLE, APP_CLOCK };
 App app = APP_MEAL;
-int homeMinute = -1, lastBright = -1;
+int homeMinute = -1, lastBright = -1, clockSec = -1;
 App qrBack = APP_LINKS;              // QR 화면에서 돌아갈 곳
 
 // 뉴스
@@ -303,7 +303,7 @@ static void buildPages() {
   int today = todayDays();
   bool hasToday = !meals.empty() && meals[0].days == today;
   if (!hasToday) pages.push_back({PG_NOMEAL, -1});
-  for (int i = 0; i < (int)meals.size() && pages.size() < (size_t)(ui::WIDE ? 5 : 7); i++) pages.push_back({PG_MEAL, i});  // 7인치는 화면 1장이 768KB라 5장까지
+  for (int i = 0; i < (int)meals.size() && pages.size() < (size_t)(ui::WIDE ? 4 : 7); i++) pages.push_back({PG_MEAL, i});  // 7인치는 화면 1장이 768KB라 4장까지
   homePage = 0;
   struct tm t;
   if (hasToday && localNow(t) && (t.tm_hour * 60 + t.tm_min) >= 13 * 60 + 30 && pages.size() > 1) homePage = 1;
@@ -534,6 +534,12 @@ static void refreshNow(bool showSpinner) {
 }
 
 // ---------------- 실시간 갱신 ----------------
+// 밤에는 화면을 어둡게 (밝기 조절이 되는 보드만)
+static void nightDim(const struct tm& t) {
+  if (!Board::CAN_DIM) return;
+  int b = (t.tm_hour >= 22 || t.tm_hour < 6) ? 40 : 255;
+  if (b != lastBright) { board.setBrightness((uint8_t)b); lastBright = b; }
+}
 static void updateClock() {
   if (millis() - lastClock < 1000 && lastClock != 0) return;
   lastClock = millis();
@@ -551,10 +557,7 @@ static void updateClock() {
     ui::drawSmallClock(*frame, t.tm_hour, t.tm_min, th);
     presentRect(ui::CLOCK_X, ui::CLOCK_Y, ui::CLOCK_W, ui::CLOCK_H);
   }
-  if (Board::CAN_DIM) {  // 밤에는 화면을 어둡게 (밝기 조절이 되는 보드만)
-    int b = (t.tm_hour >= 22 || t.tm_hour < 6) ? 40 : 255;
-    if (b != lastBright) { board.setBrightness((uint8_t)b); lastBright = b; }
-  }
+  nightDim(t);
 }
 
 // ================================================================ 메뉴와 앱
@@ -1136,6 +1139,7 @@ static void openApp(App a) {
     case APP_LINKS: ui::renderLinks(*frame, nowWday(), cfgLinks); presentAll(); break;
     case APP_NEWS: loadNews(); break;
     case APP_GAME: openGame(); break;
+    case APP_CLOCK: ui::renderClockBase(*base, nowWday()); clockSec = -1; break;
     case APP_SETTINGS:
       setPin = String(1000 + (int)random(9000L));
       if (WiFi.status() == WL_CONNECTED) { server.begin(); serverOn = true; }
@@ -1176,6 +1180,7 @@ static void appLoop() {
             case ui::MI_MEAL: goMeal(); break;
             case ui::MI_SCHED: openApp(APP_SCHED); break;
             case ui::MI_NEWS: openApp(APP_NEWS); break;
+            case ui::MI_CLOCK: openApp(APP_CLOCK); break;
             case ui::MI_TIMER: openApp(APP_TIMER); break;
             case ui::MI_PICK: openApp(APP_PICK); break;
             case ui::MI_GAME: openApp(APP_GAME); break;
@@ -1257,6 +1262,20 @@ static void appLoop() {
       else if (tap && ui::hit(ui::artBtn(2), tx, ty)) { if (artPage + 1 < (int)artPages.size()) { artPage++; drawArticle(); } }
       else if (tap && ui::hit(ui::artBtn(3), tx, ty)) openNewsQR(artIdx, APP_ARTICLE);
       else if (idle > 300000UL) goMeal();
+      break;
+    }
+    case APP_CLOCK: {  // 시계는 다른 화면으로 저절로 돌아가지 않음
+      if (home) { openApp(APP_HOME); break; }
+      struct tm t;
+      bool valid = localNow(t);
+      int sec = valid ? t.tm_sec : (int)((millis() / 1000) % 60);
+      if (sec != clockSec) {
+        clockSec = sec;
+        copyAll(frame, base);
+        ui::drawClock(*frame, nowWday(), valid, t.tm_hour, t.tm_min, t.tm_sec, dayTitle(0));
+        presentAll();
+        if (valid) nightDim(t);
+      }
       break;
     }
     case APP_SETTINGS:
