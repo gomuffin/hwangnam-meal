@@ -1002,6 +1002,7 @@ static void openGame() {
   gmPrevDown = true;  // 메뉴를 누른 손가락이 떨어질 때까지 무시
 }
 static void gameTick() {
+  if (millis() - gmLast < 33) { delay(2); return; }  // 초당 30장으로 제한 (화면 전송에 여유를 줌)
   uint16_t x = 0, y = 0;
   bool down = board.getTouch(&x, &y);
   bool pressed = down && !gmPrevDown;
@@ -1317,6 +1318,11 @@ void setup() {
 
 void loop() {
   pumpImprov();
+  static uint32_t lastResync = 0;
+  if (millis() - lastResync > 2000) {  // 화면 전송이 어긋났다면 바로잡음
+    lastResync = millis();
+    board.resync();
+  }
   // 타이머가 다른 화면에서 끝나면 타이머 화면으로 돌아와 알림
   if (tmRunning && timerRemain() == 0 && app != APP_TIMER) openApp(APP_TIMER);
   if (app != APP_MEAL) {

@@ -43,6 +43,7 @@ class Board {
     return panel_.begin(W, H, t, 46, 3, 5, 7, PINS, 20);
   }
   void setBrightness(uint8_t v) { setExio(EX_BACKLIGHT, v > 0); }
+  void resync() { panel_.resync(); }
   void pushFull(const uint16_t* buf) { panel_.pushFull(buf); }
   void pushRect(const uint16_t* buf, int x, int y, int w, int h) { panel_.pushRect(buf, x, y, w, h); }
   bool getTouch(uint16_t* x, uint16_t* y) { return touch_.read(x, y); }

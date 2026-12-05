@@ -56,6 +56,10 @@ class RgbPanel {
     if (esp_lcd_panel_init(panel_) != ESP_OK) return false;
     return true;
   }
+  // 화면 전송이 밀려 그림이 어긋났을 때 다음 화면 주기에 맞춰 다시 시작 (정상일 때는 영향 없음)
+  void resync() {
+    if (panel_) esp_lcd_rgb_panel_restart(panel_);
+  }
   // buf: w*h 크기의 16비트 프레임 전체
   void pushFull(const uint16_t* buf) {
     if (panel_) esp_lcd_panel_draw_bitmap(panel_, 0, 0, w_, h_, buf);
