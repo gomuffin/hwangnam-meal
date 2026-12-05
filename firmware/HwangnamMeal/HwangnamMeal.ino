@@ -21,6 +21,7 @@
 #include "apps.h"
 #include "game.h"
 #include "article.h"
+#include "clocks.h"
 #include "webpage.h"
 #include "improv.h"
 
@@ -57,7 +58,7 @@ int curPage = 0, homePage = 0, builtDay = -1;
 // 메뉴에서 여는 앱
 enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS, APP_NEWS, APP_GAME, APP_ARTICLE, APP_CLOCK };
 App app = APP_MEAL;
-int homeMinute = -1, lastBright = -1, clockSec = -1;
+int homeMinute = -1, lastBright = -1, clockSec = -1, clockStyle = 0;
 App qrBack = APP_LINKS;              // QR 화면에서 돌아갈 곳
 
 // 뉴스
@@ -1139,7 +1140,12 @@ static void openApp(App a) {
     case APP_LINKS: ui::renderLinks(*frame, nowWday(), cfgLinks); presentAll(); break;
     case APP_NEWS: loadNews(); break;
     case APP_GAME: openGame(); break;
-    case APP_CLOCK: ui::renderClockBase(*base, nowWday()); clockSec = -1; break;
+    case APP_CLOCK:
+      clockStyle = prefs.getInt("clk", 0) % ui::CKS_COUNT;
+      if (clockStyle < 0) clockStyle = 0;
+      ui::renderClockStyleBase(*base, clockStyle, nowWday(), todayDays());
+      clockSec = -1;
+      break;
     case APP_SETTINGS:
       setPin = String(1000 + (int)random(9000L));
       if (WiFi.status() == WL_CONNECTED) { server.begin(); serverOn = true; }
@@ -1266,13 +1272,19 @@ static void appLoop() {
     }
     case APP_CLOCK: {  // 시계는 다른 화면으로 저절로 돌아가지 않음
       if (home) { openApp(APP_HOME); break; }
+      if (tap) {  // 화면을 누르면 시계 모양이 바뀜
+        clockStyle = (clockStyle + 1) % ui::CKS_COUNT;
+        prefs.putInt("clk", clockStyle);
+        ui::renderClockStyleBase(*base, clockStyle, nowWday(), todayDays());
+        clockSec = -1;
+      }
       struct tm t;
       bool valid = localNow(t);
       int sec = valid ? t.tm_sec : (int)((millis() / 1000) % 60);
       if (sec != clockSec) {
         clockSec = sec;
         copyAll(frame, base);
-        ui::drawClock(*frame, nowWday(), valid, t.tm_hour, t.tm_min, t.tm_sec, dayTitle(0));
+        ui::drawClockStyle(*frame, clockStyle, nowWday(), valid, t.tm_hour, t.tm_min, t.tm_sec, dayTitle(0), todayDays());
         presentAll();
         if (valid) nightDim(t);
       }

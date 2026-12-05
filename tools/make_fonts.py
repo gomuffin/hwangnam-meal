@@ -99,7 +99,10 @@ def main():
         ("FONT_BODY", "Medium", 21, base + KS_HANGUL),
         ("FONT_HEAD", "Bold", 30, base),
         ("FONT_TITLE", "Bold", 36, base),
-        ("FONT_CLOCK", "ExtraBold", 108, list("0123456789:")),
+        ("FONT_MID", "ExtraBold", 76, list("0123456789:-")),
+        ("FONT_CLOCK", "ExtraBold", 108, list("0123456789:-")),
+        ("FONT_BIG4", "ExtraBold", 148, list("0123456789:-")),
+        ("FONT_BIG7", "ExtraBold", 246, list("0123456789:-")),
     ]
     parts = ["// 자동 생성 파일 (tools/make_fonts.py) — 직접 수정하지 마세요.",
              "// Font: Pretendard (SIL Open Font License 1.1)", "#pragma once", "#include <stdint.h>", ""]
