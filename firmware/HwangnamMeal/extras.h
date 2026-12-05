@@ -7,12 +7,12 @@ namespace ui {
 static constexpr bool WIDE = (W >= 700);
 
 // ============================================================ 메뉴
-enum MenuId { MI_MEAL, MI_SCHED, MI_NEWS, MI_CLOCK, MI_FRAME, MI_TIMER, MI_PICK, MI_GAME, MI_LINKS, MI_SETTINGS, MI_COUNT };
+enum MenuId { MI_MEAL, MI_SCHED, MI_NEWS, MI_WEATHER, MI_CLOCK, MI_FRAME, MI_TIMER, MI_PICK, MI_GAME, MI_LINKS, MI_SETTINGS, MI_COUNT };
 
 inline Btn menuRect(int i) {
   if (WIDE) {
-    const int w = (W - 40 - 4 * 12) / 5, h = 168;
-    return {20 + (i % 5) * (w + 12), 112 + (i / 5) * (h + 14), w, h};
+    const int w = (W - 40 - 5 * 12) / 6, h = 168;
+    return {20 + (i % 6) * (w + 12), 112 + (i / 6) * (h + 14), w, h};
   }
   const int w = 104, h = 112;
   return {16 + (i % 4) * (w + 10), 100 + (i / 4) * (h + 10), w, h};
@@ -35,6 +35,16 @@ inline void menuIcon(Spr& s, MenuId id, int cx, int cy, int r) {
     case MI_PICK: tileIcon(s, TILE_PICK, cx, cy, r); break;
     case MI_LINKS: tileIcon(s, TILE_LINKS, cx, cy, r); break;
     case MI_SETTINGS: tileIcon(s, TILE_SETTINGS, cx, cy, r); break;
+    case MI_WEATHER: {  // 날씨
+      const uint32_t bg = 0x339AF0u;
+      iconBase(s, cx, cy, r, bg);
+      s.fillSmoothCircle(X(4), Y(-4), Z(4.4f), 0xFFD43Bu);
+      s.fillSmoothCircle(X(-4.5f), Y(2), Z(4.6f), WHITE);
+      s.fillSmoothCircle(X(0.5f), Y(0), Z(5.6f), WHITE);
+      s.fillSmoothCircle(X(6), Y(2.5f), Z(3.9f), WHITE);
+      s.fillSmoothRoundRect(X(-9), Y(2), Z(19), Z(5.6f), Z(2.8f), WHITE);
+      break;
+    }
     case MI_NEWS: {  // 신문
       const uint32_t bg = 0xE64980;
       iconBase(s, cx, cy, r, bg);
@@ -88,7 +98,7 @@ inline void renderMenu(Spr& s, int wday, const std::string& date, int hh, int mm
     snprintf(b, sizeof b, "%02d:%02d", hh % 100, mm % 100);
     text(s, FONT_HEAD, b, W - 22, ty, th.accent2, TD::middle_right);
   }
-  static const char* NAMES[MI_COUNT] = {"급식", "오늘 일정", "뉴스", "시계", "액자", "타이머", "발표 뽑기", "게임", "바로가기", "설정"};
+  static const char* NAMES[MI_COUNT] = {"급식", "오늘 일정", "뉴스", "날씨", "시계", "액자", "타이머", "발표 뽑기", "게임", "바로가기", "설정"};
   for (int i = 0; i < MI_COUNT; i++) {
     Btn b = menuRect(i);
     softShadow(s, b.x, b.y + 8, b.w, b.h, 22, 18, 70);

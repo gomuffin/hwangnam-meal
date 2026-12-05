@@ -26,6 +26,8 @@
 #include "article.h"
 #include "clocks.h"
 #include "photoframe.h"
+#include "weather.h"
+#include "buddy.h"
 #include "webpage.h"
 #include "improv.h"
 
@@ -60,7 +62,7 @@ std::vector<Page> pages;
 int curPage = 0, homePage = 0, builtDay = -1;
 
 // 메뉴에서 여는 앱
-enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS, APP_NEWS, APP_GAME, APP_ARTICLE, APP_CLOCK, APP_FRAME };
+enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS, APP_NEWS, APP_GAME, APP_ARTICLE, APP_CLOCK, APP_FRAME, APP_WEATHER, APP_BUDDY };
 App app = APP_MEAL;
 int homeMinute = -1, lastBright = -1, clockSec = -1, clockStyle = 0;
 App qrBack = APP_LINKS;              // QR 화면에서 돌아갈 곳
@@ -86,6 +88,12 @@ bool gmPrevDown = false;
 
 // 설정값 (기기에만 저장)
 String cfgCal;                       // 구글 달력 Apps Script 주소
+String cfgWxName = "경주";             // 날씨 지역 이름
+float cfgWxLat = 35.8562f, cfgWxLon = 129.2247f;
+ui::WxData wx;
+bool wxOk = false;
+uint32_t wxAt = 0;
+int wxPage = 0;
 String cfgNews;                      // 뉴스 RSS 주소
 static const char* DEFAULT_NEWS = "https://www.yna.co.kr/rss/news.xml";                        // 본문을 읽을 수 있는 언론사 RSS
 static const char* GOOGLE_NEWS = "https://news.google.com/rss?hl=ko&gl=KR&ceid=KR:ko";          // 예비 (제목만)
@@ -605,11 +613,13 @@ static bool fsReady = false, frMood = false, frEmpty = false;
 static std::vector<String> frFiles;
 static int frIdx = -1;
 static uint32_t frNextAt = 0, frMoodAt = 0;
+static int cfgBuddy = 5;  // 대기 화면(데스크 버디)이 나타나기까지 분(0=사용 안 함)
 static int cfgFrInt = 10, cfgFrAuto = 0, cfgNightS = 21, cfgNightE = 6, cfgMood = 0, cfgMoodLv = 3;
 static bool cfgFrRand = false, cfgNightAuto = true;
 static const int FR_MAX = 100, FR_STEPS = 9;
 
 static void loadFrameCfg() {
+  cfgBuddy = constrain(prefs.getInt("bdmin", 5), 0, 120);
   cfgFrInt = constrain(prefs.getInt("fint", 10), 3, 3600);
   cfgFrRand = prefs.getBool("frand", false);
   cfgFrAuto = constrain(prefs.getInt("fauto", 0), 0, 120);
@@ -767,6 +777,89 @@ static bool frameAutoDue() {
   return cfgFrAuto > 0 && prefs.getInt("pcnt", 0) > 0 && idle > (uint32_t)cfgFrAuto * 60000UL;
 }
 
+// ---------------- 데스크 버디(대기 화면) ----------------
+static ui::BuddyView bdView;
+static uint32_t bdLast = 0, bdStart = 0, bdMoodUntil = 0, bdNextMood = 0, bdNextBlink = 0, bdBlinkAt = 0, bdNextLook = 0, bdMsgUntil = 0, bdNextMsg = 0;
+static float bdTx = 0, bdTy = 0;
+static const char* bdPickMsg() {
+  struct tm t;
+  int h = localNow(t) ? t.tm_hour : -1;
+  static const char* GEN[] = {"오늘도 힘내요!", "물 한 잔 마실까요?", "잠깐 스트레칭!", "활짝 웃어 봐요 :)", "여기 있어요~", "심심해요. 눌러 주세요!"};
+  int r = (int)random(100);
+  if (h >= 7 && h < 9 && r < 60) return "좋은 아침이에요!";
+  if (h >= 12 && h < 14 && r < 60) return "점심 맛있게 드세요!";
+  if (h >= 15 && h < 18 && r < 40) return "오늘도 수고했어요";
+  if ((h >= 21 || (h >= 0 && h < 5)) && r < 60) return "이제 쉬어요. 안녕히!";
+  return GEN[random(6)];
+}
+static void buddyStart() {
+  uint32_t now = millis();
+  bdStart = bdLast = now;
+  bdView = ui::BuddyView();
+  bdTx = bdTy = 0;
+  bdNextBlink = now + 1800;
+  bdBlinkAt = 0;
+  bdNextLook = now + 1500;
+  bdNextMood = now + 6000;
+  bdMoodUntil = 0;
+  bdView.msg = bdPickMsg();
+  bdMsgUntil = now + 5000;
+  bdNextMsg = now + 40000;
+}
+static void buddyTick() {
+  uint32_t now = millis();
+  if (now - bdLast < 40) return;
+  float dt = (now - bdLast) / 1000.0f;
+  bdLast = now;
+  bdView.t = (now - bdStart) / 1000.0f;
+  // 오래 두면 졸림
+  bool sleepy = now - bdStart > 150000UL;
+  if (sleepy) bdView.mood = ui::BM_SLEEPY;
+  else {
+    if (bdMoodUntil && now > bdMoodUntil) { bdView.mood = ui::BM_NORMAL; bdMoodUntil = 0; }
+    if (!bdMoodUntil && now > bdNextMood) {
+      static const int M[4] = {ui::BM_HAPPY, ui::BM_SURPRISE, ui::BM_WINK, ui::BM_HAPPY};
+      bdView.mood = M[random(4)];
+      bdMoodUntil = now + 1800 + random(1200);
+      bdNextMood = bdMoodUntil + 5000 + random(9000);
+    }
+  }
+  // 눈 깜빡임
+  if (!bdBlinkAt && now > bdNextBlink) { bdBlinkAt = now; }
+  if (bdBlinkAt) {
+    float p = (now - bdBlinkAt) / 220.0f;
+    if (p >= 1.0f) { bdBlinkAt = 0; bdView.lid = 1; bdNextBlink = now + 2200 + random(4500); if (random(5) == 0) bdNextBlink = now + 260; }
+    else bdView.lid = fabsf(1.0f - 2.0f * p) * 0.9f + 0.1f;
+  } else bdView.lid = 1;
+  // 두리번
+  if (now > bdNextLook) {
+    static const float LX[6] = {0, -1, 1, -0.8f, 0.8f, 0}, LY[6] = {0, 0, 0, -0.8f, -0.8f, 0.8f};
+    int k = (int)random(6);
+    bdTx = sleepy ? 0 : LX[k];
+    bdTy = sleepy ? 0.3f : LY[k];
+    bdNextLook = now + 1500 + random(3500);
+  }
+  float k = 1.0f - expf(-dt * 9.0f);
+  bdView.lx += (bdTx - bdView.lx) * k;
+  bdView.ly += (bdTy - bdView.ly) * k;
+  // 말풍선
+  if (!bdView.msg.empty() && now > bdMsgUntil) bdView.msg.clear();
+  if (bdView.msg.empty() && now > bdNextMsg && !sleepy) {
+    bdView.msg = bdPickMsg();
+    bdMsgUntil = now + 4500;
+    bdNextMsg = now + 35000 + random(20000);
+  }
+  struct tm t;
+  if (localNow(t)) { bdView.hh = t.tm_hour; bdView.mm = t.tm_min; }
+  ui::renderBuddy(*frame, bdView);
+  presentAll();
+  // 사진 액자 시작 시각이 되었으면 넘어감
+  if ((cfgNightAuto && isNightNow() && now - bdStart > 60000UL) ||
+      (cfgFrAuto > cfgBuddy && prefs.getInt("pcnt", 0) > 0 && now - bdStart > (uint32_t)(cfgFrAuto - cfgBuddy) * 60000UL))
+    openApp(APP_FRAME);
+}
+static bool buddyDue() { return cfgBuddy > 0 && millis() - lastInteract > (uint32_t)cfgBuddy * 60000UL; }
+
 // ---------------- 설정값 ----------------
 static void pickReset() {
   int total = cfgNames.empty() ? cfgCount : (int)cfgNames.size();
@@ -776,6 +869,10 @@ static void pickReset() {
 }
 static void loadConfig() {
   loadFrameCfg();
+  cfgWxName = prefs.getString("wname", "경주");
+  if (cfgWxName.length() == 0) cfgWxName = "경주";
+  cfgWxLat = prefs.getFloat("wlat", 35.8562f);
+  cfgWxLon = prefs.getFloat("wlon", 129.2247f);
   cfgCal = prefs.getString("cal", "");
   cfgNews = prefs.getString("news", DEFAULT_NEWS);
   if (cfgNews.length() == 0 || cfgNews == GOOGLE_NEWS) cfgNews = DEFAULT_NEWS;
@@ -1076,6 +1173,88 @@ static bool fetchNews(String& err) {
   }
   return true;
 }
+static bool fetchWeather(String& err) {
+  char url[460];
+  snprintf(url, sizeof url,
+           "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
+           "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m"
+           "&hourly=temperature_2m,relative_humidity_2m,precipitation_probability,weather_code"
+           "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+           "&timezone=auto&forecast_days=2&wind_speed_unit=ms",
+           cfgWxLat, cfgWxLon);
+  BufSink sink(40000);
+  if (!httpGet(String(url), &sink, err)) return false;
+  JsonDocument doc;
+  if (deserializeJson(doc, sink.data) || !doc["current"].is<JsonObject>()) { err = "날씨 자료를 읽지 못했어요"; return false; }
+  JsonObject cur = doc["current"];
+  ui::WxData d;
+  d.place = cfgWxName.c_str();
+  d.temp = cur["temperature_2m"] | 0.0f;
+  d.feels = cur["apparent_temperature"] | 0.0f;
+  d.hum = cur["relative_humidity_2m"] | 0;
+  d.code = cur["weather_code"] | 0;
+  d.wind = cur["wind_speed_10m"] | 0.0f;
+  const char* ct = cur["time"] | "";
+  d.hourNow = strlen(ct) >= 13 ? atoi(ct + 11) : 12;
+  JsonArray ht = doc["hourly"]["time"];
+  JsonArray tt = doc["hourly"]["temperature_2m"], th = doc["hourly"]["relative_humidity_2m"];
+  JsonArray tp = doc["hourly"]["precipitation_probability"], tc = doc["hourly"]["weather_code"];
+  int start = 0;
+  for (size_t i = 0; i < ht.size(); i++) {
+    const char* t = ht[i] | "";
+    if (strncmp(t, ct, 13) == 0) { start = (int)i; break; }
+  }
+  for (size_t i = start; i < ht.size() && d.hours.size() < 24; i++) {
+    const char* t = ht[i] | "";
+    ui::WxHour h;
+    h.hour = strlen(t) >= 13 ? atoi(t + 11) : 0;
+    h.day = strncmp(t, ct, 10) == 0 ? 0 : 1;
+    h.temp = tt[i] | 0.0f;
+    h.hum = th[i] | 0;
+    h.pop = tp[i] | 0;
+    h.code = tc[i] | 0;
+    d.hours.push_back(h);
+  }
+  d.tmax = doc["daily"]["temperature_2m_max"][0] | 0.0f;
+  d.tmin = doc["daily"]["temperature_2m_min"][0] | 0.0f;
+  d.popMax = doc["daily"]["precipitation_probability_max"][0] | 0;
+  if (d.hours.empty()) { err = "날씨 자료가 비어 있어요"; return false; }
+  wx = d;
+  return true;
+}
+static std::string wxStamp() {
+  if (!wxOk) return std::string();
+  uint32_t ago = (millis() - wxAt) / 60000UL;
+  char b[40];
+  if (ago < 1) snprintf(b, sizeof b, "방금 받음");
+  else snprintf(b, sizeof b, "%u분 전", (unsigned)ago);
+  return std::string(b);
+}
+static void drawWeather(const std::string& msg) {
+  ui::renderWeather(*frame, nowWday(), wx, wxPage, msg, wxStamp());
+  presentAll();
+}
+static void loadWeather() {
+  if (WiFi.status() != WL_CONNECTED) {
+    if (wxOk) drawWeather("");
+    else drawWeather("Wi-Fi에 연결되어 있지 않아요");
+    return;
+  }
+  if (wxOk && millis() - wxAt < 15UL * 60000UL) { drawWeather(""); return; }  // 15분마다 새로 받음
+  if (!wxOk) { wx.place = cfgWxName.c_str(); drawWeather("날씨를 불러오는 중이에요"); }
+  String err;
+  if (fetchWeather(err)) {
+    wxOk = true;
+    wxAt = millis();
+    wxPage = 0;
+    drawWeather("");
+  } else if (!wxOk) {
+    drawWeather(std::string("날씨를 불러오지 못했어요\n") + err.c_str());
+  } else {
+    drawWeather("");
+  }
+  lastInteract = millis();
+}
 static std::string newsStamp() {
   if (!newsOk) return std::string();
   struct tm t;
@@ -1227,6 +1406,9 @@ static void handleRoot() {
   doc["pin"] = setPin;
   doc["cal"] = cfgCal;
   doc["news"] = cfgNews;
+  doc["wname"] = cfgWxName;
+  doc["wlat"] = String(cfgWxLat, 4);
+  doc["wlon"] = String(cfgWxLon, 4);
   doc["inv"] = cfgPclkInv;
   doc["count"] = cfgCount;
   std::string names;
@@ -1279,6 +1461,16 @@ static void handleSave() {
   }
   prefs.putString("cal", cal.c_str());
   prefs.putString("news", news.c_str());
+  {
+    std::string wn = trim(std::string(server.arg("wname").c_str()));
+    float la = atof(server.arg("wlat").c_str()), lo = atof(server.arg("wlon").c_str());
+    if (!wn.empty() && wn.size() < 60 && la >= -90 && la <= 90 && lo >= -180 && lo <= 180 && (la != 0 || lo != 0)) {
+      prefs.putString("wname", wn.c_str());
+      prefs.putFloat("wlat", la);
+      prefs.putFloat("wlon", lo);
+      wxOk = false;
+    }
+  }
   newsOk = false;
   bool inv = server.hasArg("inv");
   bool invChanged = inv != cfgPclkInv;
@@ -1315,6 +1507,7 @@ static void handlePhotos() {
   doc["w"] = ui::W;
   doc["h"] = ui::H;
   doc["fi"] = cfgFrInt;
+  doc["bd"] = cfgBuddy;
   doc["fr"] = cfgFrRand;
   doc["fa"] = cfgFrAuto;
   doc["na"] = cfgNightAuto;
@@ -1406,6 +1599,7 @@ static void handleFrameSave() {
   lastInteract = millis();
   if (!pinOk()) { sendPage(403, PAGE_BAD); return; }
   prefs.putInt("fint", constrain(server.arg("fi").toInt(), 3, 3600));
+  prefs.putInt("bdmin", constrain(server.arg("bd").toInt(), 0, 120));
   prefs.putBool("frand", server.hasArg("fr"));
   prefs.putInt("fauto", constrain(server.arg("fa").toInt(), 0, 120));
   prefs.putBool("nauto", server.hasArg("na"));
@@ -1435,6 +1629,7 @@ static void openApp(App a) {
     case APP_PICK: drawPickFull(pickLast > 0); break;
     case APP_LINKS: ui::renderLinks(*frame, nowWday(), cfgLinks); presentAll(); break;
     case APP_NEWS: loadNews(); break;
+    case APP_WEATHER: wxPage = 0; loadWeather(); break;
     case APP_GAME: openGame(); break;
     case APP_CLOCK:
       clockStyle = prefs.getInt("clk", 0) % ui::CKS_COUNT;
@@ -1443,6 +1638,7 @@ static void openApp(App a) {
       clockSec = -1;
       break;
     case APP_FRAME: frStart(); break;
+    case APP_BUDDY: buddyStart(); break;
     case APP_SETTINGS:
       setPin = String(1000 + (int)random(9000L));
       if (WiFi.status() == WL_CONNECTED) { server.begin(); serverOn = true; }
@@ -1483,6 +1679,7 @@ static void appLoop() {
             case ui::MI_MEAL: goMeal(); break;
             case ui::MI_SCHED: openApp(APP_SCHED); break;
             case ui::MI_NEWS: openApp(APP_NEWS); break;
+            case ui::MI_WEATHER: openApp(APP_WEATHER); break;
             case ui::MI_CLOCK: openApp(APP_CLOCK); break;
             case ui::MI_FRAME: openApp(APP_FRAME); break;
             case ui::MI_TIMER: openApp(APP_TIMER); break;
@@ -1559,6 +1756,15 @@ static void appLoop() {
       if (idle > 180000UL) goMeal();
       break;
     }
+    case APP_WEATHER: {
+      if (home) { openApp(APP_HOME); break; }
+      int pagesN = ui::wxPages(wx);
+      if (tap && pagesN > 1 && ui::hit(ui::WX_NEXT, tx, ty)) { wxPage = (wxPage + 1) % pagesN; drawWeather(""); break; }
+      if (tap && pagesN > 1 && ui::hit(ui::WX_PREV, tx, ty)) { wxPage = (wxPage + pagesN - 1) % pagesN; drawWeather(""); break; }
+      if (tap) { wxAt = millis() - 16UL * 60000UL; loadWeather(); break; }  // 아무 곳이나 누르면 새로 받기
+      if (idle > 300000UL) goMeal();
+      break;
+    }
     case APP_ARTICLE: {
       if (home) { openApp(APP_HOME); break; }
       if (tap && ui::hit(ui::artBtn(0), tx, ty)) { app = APP_NEWS; drawNews(""); }
@@ -1588,6 +1794,10 @@ static void appLoop() {
       }
       break;
     }
+    case APP_BUDDY:  // 대기 화면: 화면을 누르면 원래 화면(급식)으로
+      if (tap) { goMeal(); break; }
+      buddyTick();
+      break;
     case APP_FRAME:  // 화면을 누르면 메뉴로
       if (tap) { openApp(APP_HOME); break; }
       frTick();
@@ -1716,6 +1926,7 @@ void loop() {
         lastInteract = millis();
       }
       if (frameAutoDue()) { openApp(APP_FRAME); break; }
+      if (buddyDue()) { openApp(APP_BUDDY); break; }
       if (todayDays() != builtDay && todayDays() != 0) refreshNow(false);
       else if (millis() - lastFetch > REFRESH_MS) refreshNow(false);
       break;

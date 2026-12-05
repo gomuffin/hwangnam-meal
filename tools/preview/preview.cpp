@@ -8,6 +8,8 @@
 #include "../../firmware/HwangnamMeal/clocks.h"
 #include <cstring>
 #include "../../firmware/HwangnamMeal/photoframe.h"
+#include "../../firmware/HwangnamMeal/weather.h"
+#include "../../firmware/HwangnamMeal/buddy.h"
 #include <fstream>
 #include <sstream>
 
@@ -80,6 +82,24 @@ int main(int argc, char** argv) {
     ui::text(s, FONT_LABEL, "23:41", ui::W / 2, 60, 0xFFF0DC, ui::TD::middle_center);
     ui::text(s, FONT_LABEL, "23:41", ui::W / 2, 120, 0x808080, ui::TD::middle_center);
     dump(s, out + "/mood" + std::to_string(md) + ".rgb");
+  }
+  {
+    ui::WxData d;
+    d.place = "경주"; d.temp = 7.4f; d.feels = 4.6f; d.wind = 2.3f; d.hum = 58; d.code = 2; d.tmax = 11.2f; d.tmin = -1.3f; d.popMax = 40; d.hourNow = 14;
+    int codes[8] = {2, 3, 61, 63, 71, 95, 0, 45};
+    for (int i = 0; i < 24; i++) {
+      ui::WxHour h; h.hour = (14 + i) % 24; h.day = (14 + i) >= 24; h.temp = 8 - i * 0.3f; h.hum = 50 + i; h.pop = (i * 9) % 80; h.code = codes[i % 8];
+      d.hours.push_back(h);
+    }
+    ui::renderWeather(s, 1, d, 0, "", "방금 받음"); dump(s, out + "/weather.rgb");
+    ui::renderWeather(s, 1, d, 1, "", "5분 전"); dump(s, out + "/weather2.rgb");
+  }
+  {
+    ui::BuddyView v; v.hh = 12; v.mm = 41; v.t = 3; v.msg = "점심 맛있게 드세요!"; v.lx = 0.6f; v.ly = -0.3f;
+    ui::renderBuddy(s, v); dump(s, out + "/buddy1.rgb");
+    v.mood = ui::BM_HAPPY; v.msg = ""; ui::renderBuddy(s, v); dump(s, out + "/buddy2.rgb");
+    v.mood = ui::BM_SLEEPY; v.lx = 0; v.ly = 0.3f; v.t = 5; ui::renderBuddy(s, v); dump(s, out + "/buddy3.rgb");
+    v.mood = ui::BM_SURPRISE; v.ly = 0; ui::renderBuddy(s, v); dump(s, out + "/buddy4.rgb");
   }
   ui::renderStatus(s, 1, ui::ICON_ERROR, "사진이 없어요", "[설정]에서 사진을 올려 주세요"); dump(s, out + "/frame_empty.rgb");
   {
