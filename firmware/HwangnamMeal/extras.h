@@ -7,7 +7,7 @@ namespace ui {
 static constexpr bool WIDE = (W >= 700);
 
 // ============================================================ 메뉴
-enum MenuId { MI_MEAL, MI_SCHED, MI_NEWS, MI_WEATHER, MI_CLOCK, MI_FRAME, MI_TIMER, MI_PICK, MI_GAME, MI_LINKS, MI_SETTINGS, MI_COUNT };
+enum MenuId { MI_MEAL, MI_SCHED, MI_NEWS, MI_WEATHER, MI_CLOCK, MI_FRAME, MI_TIMER, MI_PICK, MI_GAME, MI_LINKS, MI_WIFI, MI_SETTINGS, MI_COUNT };
 
 inline Btn menuRect(int i) {
   if (WIDE) {
@@ -43,6 +43,13 @@ inline void menuIcon(Spr& s, MenuId id, int cx, int cy, int r) {
       s.fillSmoothCircle(X(0.5f), Y(0), Z(5.6f), WHITE);
       s.fillSmoothCircle(X(6), Y(2.5f), Z(3.9f), WHITE);
       s.fillSmoothRoundRect(X(-9), Y(2), Z(19), Z(5.6f), Z(2.8f), WHITE);
+      break;
+    }
+    case MI_WIFI: {  // 와이파이
+      const uint32_t bg = 0x12B886;
+      iconBase(s, cx, cy, r, bg);
+      for (int i = 0; i < 3; i++) s.fillArc(X(0), Y(6), Z(5.2f + i * 4.0f), Z(7.4f + i * 4.0f), 225, 315, WHITE);
+      s.fillSmoothCircle(X(0), Y(6), Z(1.7f), WHITE);
       break;
     }
     case MI_NEWS: {  // 신문
@@ -98,7 +105,7 @@ inline void renderMenu(Spr& s, int wday, const std::string& date, int hh, int mm
     snprintf(b, sizeof b, "%02d:%02d", hh % 100, mm % 100);
     text(s, FONT_HEAD, b, W - 22, ty, th.accent2, TD::middle_right);
   }
-  static const char* NAMES[MI_COUNT] = {"급식", "오늘 일정", "뉴스", "날씨", "시계", "액자", "타이머", "발표 뽑기", "게임", "바로가기", "설정"};
+  static const char* NAMES[MI_COUNT] = {"급식", "오늘 일정", "뉴스", "날씨", "시계", "액자", "타이머", "발표 뽑기", "게임", "바로가기", "와이파이", "설정"};
   for (int i = 0; i < MI_COUNT; i++) {
     Btn b = menuRect(i);
     softShadow(s, b.x, b.y + 8, b.w, b.h, 22, 18, 70);

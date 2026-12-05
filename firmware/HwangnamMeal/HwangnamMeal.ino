@@ -28,6 +28,7 @@
 #include "photoframe.h"
 #include "weather.h"
 #include "buddy.h"
+#include "wifi_ui.h"
 #include "webpage.h"
 #include "improv.h"
 
@@ -62,7 +63,7 @@ std::vector<Page> pages;
 int curPage = 0, homePage = 0, builtDay = -1;
 
 // 메뉴에서 여는 앱
-enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS, APP_NEWS, APP_GAME, APP_ARTICLE, APP_CLOCK, APP_FRAME, APP_WEATHER, APP_BUDDY };
+enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS, APP_NEWS, APP_GAME, APP_ARTICLE, APP_CLOCK, APP_FRAME, APP_WEATHER, APP_BUDDY, APP_WIFI };
 App app = APP_MEAL;
 int homeMinute = -1, lastBright = -1, clockSec = -1, clockStyle = 0;
 App qrBack = APP_LINKS;              // QR 화면에서 돌아갈 곳
@@ -860,6 +861,123 @@ static void buddyTick() {
 }
 static bool buddyDue() { return cfgBuddy > 0 && millis() - lastInteract > (uint32_t)cfgBuddy * 60000UL; }
 
+// ---------------- 기기에서 Wi-Fi 설정 ----------------
+static std::vector<ui::WifiNet> wfNets;
+static int wfPage = 0, wfStage = 0;  // 0 목록, 1 이름 입력, 2 비밀번호 입력
+static std::string wfSsid, wfPw;
+static ui::KbState wfKb;
+static void drawWfList(const std::string& msg) {
+  std::string cur = WiFi.status() == WL_CONNECTED ? std::string(WiFi.SSID().c_str()) : std::string();
+  ui::renderWifiList(*frame, nowWday(), wfNets, wfPage, cur, msg);
+  presentAll();
+}
+static void drawWfKb(const std::string& msg) {
+  ui::renderWifiKeyboard(*frame, nowWday(), wfStage == 1, wfSsid, wfStage == 1 ? wfSsid : wfPw, wfKb, msg);
+  presentAll();
+}
+static void wfScan() {
+  statusWday = nowWday();
+  showStatus(ui::ICON_SPINNER, "Wi-Fi 검색 중", "");
+  WiFi.mode(WIFI_STA);
+  int n = WiFi.scanNetworks(false, false);
+  wfNets.clear();
+  for (int i = 0; i < n; i++) {
+    String name = WiFi.SSID(i);
+    if (name.length() == 0) continue;
+    bool dup = false;
+    for (auto& e : wfNets) {
+      if (e.ssid == name.c_str()) { dup = true; if (WiFi.RSSI(i) > e.rssi) e.rssi = WiFi.RSSI(i); break; }
+    }
+    if (dup) continue;
+    ui::WifiNet w;
+    w.ssid = name.c_str();
+    w.rssi = WiFi.RSSI(i);
+    w.secure = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
+    wfNets.push_back(w);
+  }
+  WiFi.scanDelete();
+  std::sort(wfNets.begin(), wfNets.end(), [](const ui::WifiNet& a, const ui::WifiNet& b) { return a.rssi > b.rssi; });
+  wfPage = 0;
+}
+static void wfConnect() {
+  statusWday = nowWday();
+  showStatus(ui::ICON_SPINNER, "Wi-Fi 연결 중", wfSsid);
+  String ss = wfSsid.c_str(), pw = wfPw.c_str();
+  if (connectBlocking(ss, pw, 20000)) {
+    prefs.putString("ssid", ss);
+    prefs.putString("pass", pw);
+    wifiSsid = ss;
+    wifiPass = pw;
+    fetchedOnce = false;
+    showStatus(ui::ICON_WIFI, "연결됐어요", wfSsid + "\n" + std::string(WiFi.localIP().toString().c_str()));
+    delay(1600);
+    leaveApps();
+    setState(ST_LOADING);
+    return;
+  }
+  showStatus(ui::ICON_ERROR, "연결하지 못했어요", "비밀번호를 확인해 주세요");
+  delay(1800);
+  WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());  // 원래 쓰던 Wi-Fi로 다시 연결 시도
+  if (wfStage == 0) { drawWfList(""); return; }
+  wfStage = 2;
+  drawWfKb("연결하지 못했어요. 비밀번호를 다시 확인해 보세요");
+}
+static void wfOpen() {
+  wfStage = 0;
+  wfSsid.clear();
+  wfPw.clear();
+  wfKb = ui::KbState();
+  wfScan();
+  drawWfList("");
+}
+static void wifiLoop(bool tap, int tx, int ty, bool home) {
+  if (home) { openApp(APP_HOME); return; }
+  if (!tap) { if (millis() - lastInteract > 300000UL) goMeal(); return; }
+  lastInteract = millis();
+  if (wfStage == 0) {
+    int pagesN = ((int)wfNets.size() + ui::WF_PER_PAGE - 1) / ui::WF_PER_PAGE;
+    if (pagesN > 1 && ui::hit(ui::wfBtn(1), tx, ty)) { wfPage = (wfPage + 1) % pagesN; drawWfList(""); return; }
+    if (pagesN > 1 && ui::hit(ui::wfBtn(0), tx, ty)) { wfPage = (wfPage + pagesN - 1) % pagesN; drawWfList(""); return; }
+    if (ui::hit(ui::wfBtn(2), tx, ty)) { wfScan(); drawWfList(""); return; }
+    if (ui::hit(ui::wfBtn(3), tx, ty)) { wfStage = 1; wfSsid.clear(); wfPw.clear(); wfKb = ui::KbState(); drawWfKb(""); return; }
+    for (int i = 0; i < ui::WF_PER_PAGE; i++) {
+      int idx = wfPage * ui::WF_PER_PAGE + i;
+      if (idx >= (int)wfNets.size() || !ui::hit(ui::wfRow(i), tx, ty)) continue;
+      wfSsid = wfNets[idx].ssid;
+      wfPw.clear();
+      if (!wfNets[idx].secure) { wfConnect(); return; }
+      wfStage = 2;
+      wfKb = ui::KbState();
+      drawWfKb("");
+      return;
+    }
+    return;
+  }
+  if (ui::hit(ui::WF_BACK, tx, ty)) { wfStage = 0; drawWfList(""); return; }
+  int k = ui::kbHit(wfKb, wfStage == 1, tx, ty);
+  if (!k) return;
+  std::string& tgt = wfStage == 1 ? wfSsid : wfPw;
+  if (k == ui::KB_SHIFT) wfKb.shift = !wfKb.shift;
+  else if (k == ui::KB_SYM) { wfKb.sym = !wfKb.sym; wfKb.shift = false; }
+  else if (k == ui::KB_SHOW) wfKb.show = !wfKb.show;
+  else if (k == ui::KB_BACK) { if (!tgt.empty()) { size_t c = tgt.size() - 1; while (c > 0 && (tgt[c] & 0xC0) == 0x80) c--; tgt.resize(c); } }
+  else if (k == ui::KB_ENTER) {
+    if (wfStage == 1) {
+      if (wfSsid.empty()) { drawWfKb("네트워크 이름을 입력해 주세요"); return; }
+      wfStage = 2;
+      wfPw.clear();
+      wfKb = ui::KbState();
+    } else {
+      wfConnect();
+      return;
+    }
+  } else if (k >= 32) {
+    if (tgt.size() < (wfStage == 1 ? 32u : 63u)) tgt += (char)k;
+    wfKb.shift = false;
+  }
+  drawWfKb("");
+}
+
 // ---------------- 설정값 ----------------
 static void pickReset() {
   int total = cfgNames.empty() ? cfgCount : (int)cfgNames.size();
@@ -1639,6 +1757,7 @@ static void openApp(App a) {
       break;
     case APP_FRAME: frStart(); break;
     case APP_BUDDY: buddyStart(); break;
+    case APP_WIFI: wfOpen(); break;
     case APP_SETTINGS:
       setPin = String(1000 + (int)random(9000L));
       if (WiFi.status() == WL_CONNECTED) { server.begin(); serverOn = true; }
@@ -1680,6 +1799,7 @@ static void appLoop() {
             case ui::MI_SCHED: openApp(APP_SCHED); break;
             case ui::MI_NEWS: openApp(APP_NEWS); break;
             case ui::MI_WEATHER: openApp(APP_WEATHER); break;
+            case ui::MI_WIFI: openApp(APP_WIFI); break;
             case ui::MI_CLOCK: openApp(APP_CLOCK); break;
             case ui::MI_FRAME: openApp(APP_FRAME); break;
             case ui::MI_TIMER: openApp(APP_TIMER); break;
@@ -1794,6 +1914,9 @@ static void appLoop() {
       }
       break;
     }
+    case APP_WIFI:
+      wifiLoop(tap, tx, ty, home);
+      break;
     case APP_BUDDY:  // 대기 화면: 화면을 누르면 원래 화면(급식)으로
       if (tap) { goMeal(); break; }
       buddyTick();

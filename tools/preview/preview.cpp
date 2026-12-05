@@ -10,6 +10,7 @@
 #include "../../firmware/HwangnamMeal/photoframe.h"
 #include "../../firmware/HwangnamMeal/weather.h"
 #include "../../firmware/HwangnamMeal/buddy.h"
+#include "../../firmware/HwangnamMeal/wifi_ui.h"
 #include <fstream>
 #include <sstream>
 
@@ -100,6 +101,12 @@ int main(int argc, char** argv) {
     v.mood = ui::BM_HAPPY; v.msg = ""; ui::renderBuddy(s, v); dump(s, out + "/buddy2.rgb");
     v.mood = ui::BM_SLEEPY; v.lx = 0; v.ly = 0.3f; v.t = 5; ui::renderBuddy(s, v); dump(s, out + "/buddy3.rgb");
     v.mood = ui::BM_SURPRISE; v.ly = 0; ui::renderBuddy(s, v); dump(s, out + "/buddy4.rgb");
+  }
+  {
+    std::vector<ui::WifiNet> nets = {{"hwangnam-teacher", -48, true}, {"KT_GiGA_2G_Wave2_4F21", -61, true}, {"황남초 방과후", -67, true}, {"iptime-guest", -72, false}, {"U+Net7A12", -80, true}, {"SK_WiFiGIGA1A2C", -84, true}};
+    ui::renderWifiList(s, 1, nets, 0, "hwangnam-teacher", ""); dump(s, out + "/wifi1.rgb");
+    ui::KbState st; st.shift = true;
+    ui::renderWifiKeyboard(s, 1, false, "KT_GiGA_2G_Wave2_4F21", "Mypass2026!", st, ""); dump(s, out + "/wifi2.rgb");
   }
   ui::renderStatus(s, 1, ui::ICON_ERROR, "사진이 없어요", "[설정]에서 사진을 올려 주세요"); dump(s, out + "/frame_empty.rgb");
   {
