@@ -36,13 +36,6 @@
 #define FW_VERSION "1.0.0"
 #endif
 
-// 큰 시계 글자(VLW)는 글자 하나를 그릴 때 스택을 수십 KB 쓰므로 기본 8KB로는 부족해 재부팅됨
-#ifdef BOARD_SQUARE4
-SET_LOOP_TASK_STACK_SIZE(32 * 1024);
-#else
-SET_LOOP_TASK_STACK_SIZE(56 * 1024);
-#endif
-
 // ---------------- 설정 ----------------
 static const char* NEIS_KEY = "";          // (선택) open.neis.go.kr 인증키. 비워 두면 5일치까지 조회
 static const char* OFFICE_CODE = "R10";    // 경상북도교육청
@@ -1729,3 +1722,10 @@ void loop() {
   }
   delay(5);
 }
+
+// 큰 시계 글자(VLW)는 글자 하나를 그릴 때 스택을 수십 KB 쓰므로 기본 8KB로는 부족해 재부팅됨
+#ifdef BOARD_SQUARE4
+SET_LOOP_TASK_STACK_SIZE(32 * 1024);
+#else
+SET_LOOP_TASK_STACK_SIZE(56 * 1024);
+#endif
