@@ -3,7 +3,7 @@
 #include <LovyanGFX.hpp>
 #include <cstdio>
 #include <string>
-#include "../../firmware/HwangnamMeal/apps.h"
+#include "../../firmware/HwangnamMeal/game.h"
 
 static void dump(LGFX_Sprite& s, const std::string& path) {
   FILE* f = fopen(path.c_str(), "wb");
@@ -67,7 +67,46 @@ int main(int argc, char** argv) {
   dump(s, out + "/loading.rgb");
 
   // ---- 메뉴와 앱 화면
-  ui::renderHome(s, 1, "12월 7일 월요일", 11, 52); dump(s, out + "/home.rgb");
+  ui::renderMenu(s, 1, "12월 7일 월요일", 11, 52); dump(s, out + "/home.rgb");
+  {
+    std::vector<ui::NewsItem> news;
+    auto N = [&](const char* t, const char* src) { ui::NewsItem n; n.title = t; n.source = src; n.link = "https://news.example.com/a"; news.push_back(n); };
+    N("예시 제목: 내년부터 초등학교 과학 수업에 인공지능 실험 도구 도입된다", "예시일보");
+    N("예시 제목: 경주 지역 주말 날씨 맑고 포근… 나들이객 늘 듯", "예시뉴스");
+    N("예시 제목: 겨울방학 앞두고 전국 과학관 체험 프로그램 접수 시작", "예시신문");
+    N("예시 제목: 짧은 제목", "예시방송");
+    N("예시 제목: 우주 망원경이 포착한 새로운 은하 사진 공개, 천문학계 '주목'", "예시과학");
+    N("여섯 번째", "예시일보"); N("일곱 번째", "예시일보");
+    ui::renderNews(s, 1, news, 0, "", "방금 받음"); dump(s, out + "/news.rgb");
+  }
+  {
+    LGFX_Sprite gb; gb.setColorDepth(16); gb.createSprite(ui::W, ui::H);
+    game::renderBase(gb);
+    static game::Game g;
+    auto shot = [&](const std::string& name) { memcpy(s.getBuffer(), gb.getBuffer(), ui::W * ui::H * 2); g.render(s); dump(s, out + name); };
+    for (int i = 0; i < 90; i++) g.update(1 / 30.f, false, 0, 0);
+    shot("/game_ready.rgb");
+    ui::Btn mb = g.mainButton();
+    g.update(1 / 30.f, true, mb.x + 10, mb.y + 10);
+    int pops = 0;
+    for (int i = 0; i < 30 * 14; i++) {
+      bool pressed = false; int tx = 0, ty = 0;
+      if (i % 9 == 0) for (auto& b : g.b) if (b.on && b.kind != game::BOMB && b.y < ui::H - 60 && b.y > 90) { pressed = true; tx = (int)b.x; ty = (int)b.y; pops++; break; }
+      g.update(1 / 30.f, pressed, tx, ty);
+      if (i == 30 * 9 + 2) shot("/game_play.rgb");
+    }
+    char nm[40];
+    for (int k = 0; k < 24; k++) {
+      bool pressed = false; int tx = 0, ty = 0;
+      if (k % 6 == 0) for (auto& b : g.b) if (b.on && b.kind != game::BOMB && b.y < ui::H - 60 && b.y > 90) { pressed = true; tx = (int)b.x; ty = (int)b.y; break; }
+      g.update(1 / 20.f, pressed, tx, ty);
+      snprintf(nm, sizeof nm, "/gplay_%02d.rgb", k); shot(nm);
+    }
+    while (g.state == game::PLAY) g.update(1 / 20.f, false, 0, 0);
+    for (int i = 0; i < 40; i++) g.update(1 / 30.f, false, 0, 0);
+    shot("/game_over.rgb");
+    printf("game score=%d pops=%d\n", g.score, pops);
+  }
   ui::renderTimer(s, 1, true, false, 5);
   ui::drawTimerDynamic(s, 1, 187000, 300000, true, false, false); dump(s, out + "/timer.rgb");
   ui::renderTimer(s, 1, false, true, 5);

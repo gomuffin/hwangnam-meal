@@ -96,6 +96,8 @@ def main():
         ("FONT_SMALL", "Medium", 17, base),
         ("FONT_LABEL", "SemiBold", 21, base),
         ("FONT_MENU", "SemiBold", 27, base + KS_HANGUL),
+        ("FONT_BODY", "Medium", 21, base + KS_HANGUL),
+        ("FONT_HEAD", "Bold", 30, base),
         ("FONT_TITLE", "Bold", 36, base),
         ("FONT_CLOCK", "ExtraBold", 108, list("0123456789:")),
     ]

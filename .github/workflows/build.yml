@@ -54,36 +54,33 @@ jobs:
           arduino-cli core install "esp32:esp32@$ESP32_CORE" --additional-urls "$ESP32_INDEX"
           arduino-cli lib install "LovyanGFX@1.2.7" "ArduinoJson@7.2.1"
 
-      - name: 컴파일
+      - name: 컴파일 (7인치, 4인치)
         run: |
           arduino-cli compile --fqbn "$FQBN" \
             --build-property "upload.maximum_size=8388608" \
-            --output-dir build "$SKETCH" --warnings default
-          ls -la build
+            --output-dir build7 "$SKETCH" --warnings default
+          arduino-cli compile --fqbn "$FQBN" \
+            --build-property "upload.maximum_size=8388608" \
+            --build-property "compiler.cpp.extra_flags=-DBOARD_SQUARE4=1" \
+            --output-dir build4 "$SKETCH" --warnings default
+          ls -la build7 build4
 
       - name: 단일 바이너리 합치기 + 사이트 준비
         run: |
           BOOT_APP0=$(find ~/.arduino15/packages/esp32/hardware/esp32 -name boot_app0.bin | head -1)
           mkdir -p _site
           cp -r site/* _site/
-          python -m esptool --chip esp32s3 merge_bin -o _site/hwangnam-meal.bin \
-            --flash_mode keep --flash_freq keep --flash_size 16MB \
-            0x0 build/HwangnamMeal.ino.bootloader.bin \
-            0x8000 build/HwangnamMeal.ino.partitions.bin \
-            0xe000 "$BOOT_APP0" \
-            0x10000 build/HwangnamMeal.ino.bin
-          cat > _site/manifest.json <<EOF
-          {
-            "name": "황남초 급식 디스플레이 (7인치)",
-            "version": "$VERSION",
-            "home_assistant_domain": "",
-            "new_install_prompt_erase": true,
-            "new_install_improv_wait_time": 20,
-            "builds": [
-              { "chipFamily": "ESP32-S3", "parts": [ { "path": "hwangnam-meal.bin", "offset": 0 } ] }
-            ]
-          }
-          EOF
+          for B in 7 4; do
+            python -m esptool --chip esp32s3 merge_bin -o _site/hwangnam-meal-${B}inch.bin \
+              --flash_mode keep --flash_freq keep --flash_size 16MB \
+              0x0 build${B}/HwangnamMeal.ino.bootloader.bin \
+              0x8000 build${B}/HwangnamMeal.ino.partitions.bin \
+              0xe000 "$BOOT_APP0" \
+              0x10000 build${B}/HwangnamMeal.ino.bin
+            printf '{\n  "name": "황남초 급식 디스플레이 (%s인치)",\n  "version": "%s",\n  "home_assistant_domain": "",\n  "new_install_prompt_erase": true,\n  "new_install_improv_wait_time": 20,\n  "builds": [ { "chipFamily": "ESP32-S3", "parts": [ { "path": "hwangnam-meal-%sinch.bin", "offset": 0 } ] } ]\n}\n' "$B" "$VERSION" "$B" > _site/manifest-${B}inch.json
+          done
+          cp _site/manifest-7inch.json _site/manifest.json
+          cat _site/manifest-4inch.json
           ls -la _site
 
       - uses: actions/upload-pages-artifact@v3

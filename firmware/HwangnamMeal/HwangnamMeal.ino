@@ -1,7 +1,7 @@
 /*
   황남초등학교 오늘의 급식 디스플레이
-  보드 : Waveshare ESP32-S3-Touch-LCD-7 (7인치 800x480 터치, GT911, N16R8)
-         "UART"라고 적힌 USB-C 단자로 PC와 연결 (설치 · Wi-Fi 설정 · 바로가기 열기)
+  보드 : (기본) Waveshare ESP32-S3-Touch-LCD-7 — 7인치 800x480, "UART" USB-C 단자로 PC와 연결
+         (-DBOARD_SQUARE4) ESP32-4848S040 — 4인치 480x480
   데이터: NEIS 교육정보 개방 포털 급식식단정보 API
 
   - 웹 설치 사이트에서 USB로 설치하고 Wi-Fi를 넣으면 바로 동작합니다 (Improv Serial).
@@ -19,6 +19,7 @@
 #include <WebServer.h>
 #include "ui.h"
 #include "apps.h"
+#include "game.h"
 #include "webpage.h"
 #include "improv.h"
 
@@ -53,12 +54,26 @@ std::vector<Page> pages;
 int curPage = 0, homePage = 0, builtDay = -1;
 
 // 메뉴에서 여는 앱
-enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS };
+enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS, APP_NEWS, APP_GAME };
 App app = APP_MEAL;
-int homeMinute = -1;
+int homeMinute = -1, lastBright = -1;
+App qrBack = APP_LINKS;              // QR 화면에서 돌아갈 곳
+
+// 뉴스
+std::vector<ui::NewsItem> newsItems;
+uint32_t newsAt = 0;
+bool newsOk = false;
+int newsPage = 0;
+
+// 게임
+game::Game gm;
+uint32_t gmLast = 0;
+bool gmPrevDown = false;
 
 // 설정값 (기기에만 저장)
 String cfgCal;                       // 구글 달력 Apps Script 주소
+String cfgNews;                      // 뉴스 RSS 주소
+static const char* DEFAULT_NEWS = "https://news.google.com/rss?hl=ko&gl=KR&ceid=KR:ko";
 int cfgCount = 25;                   // 학생 수
 std::vector<std::string> cfgNames;   // 학생 이름 (선택)
 std::vector<ui::Link> cfgLinks;      // 바로가기
@@ -274,7 +289,7 @@ static void buildPages() {
   int today = todayDays();
   bool hasToday = !meals.empty() && meals[0].days == today;
   if (!hasToday) pages.push_back({PG_NOMEAL, -1});
-  for (int i = 0; i < (int)meals.size() && pages.size() < 5; i++) pages.push_back({PG_MEAL, i});  // 화면 1장이 768KB라 5장까지
+  for (int i = 0; i < (int)meals.size() && pages.size() < (size_t)(ui::WIDE ? 5 : 7); i++) pages.push_back({PG_MEAL, i});  // 7인치는 화면 1장이 768KB라 5장까지
   homePage = 0;
   struct tm t;
   if (hasToday && localNow(t) && (t.tm_hour * 60 + t.tm_min) >= 13 * 60 + 30 && pages.size() > 1) homePage = 1;
@@ -522,6 +537,10 @@ static void updateClock() {
     ui::drawSmallClock(*frame, t.tm_hour, t.tm_min, th);
     presentRect(ui::CLOCK_X, ui::CLOCK_Y, ui::CLOCK_W, ui::CLOCK_H);
   }
+  if (Board::CAN_DIM) {  // 밤에는 화면을 어둡게 (밝기 조절이 되는 보드만)
+    int b = (t.tm_hour >= 22 || t.tm_hour < 6) ? 40 : 255;
+    if (b != lastBright) { board.setBrightness((uint8_t)b); lastBright = b; }
+  }
 }
 
 // ================================================================ 메뉴와 앱
@@ -567,6 +586,8 @@ static void pickReset() {
 }
 static void loadConfig() {
   cfgCal = prefs.getString("cal", "");
+  cfgNews = prefs.getString("news", DEFAULT_NEWS);
+  if (cfgNews.length() == 0) cfgNews = DEFAULT_NEWS;
   cfgCount = prefs.getInt("count", 25);
   if (cfgCount < 1) cfgCount = 1;
   if (cfgCount > 60) cfgCount = 60;
@@ -609,7 +630,7 @@ static void loadConfig() {
 static void drawHome() {
   struct tm t;
   bool ok = localNow(t);
-  ui::renderHome(*frame, nowWday(), dayTitle(0), ok ? t.tm_hour : -1, ok ? t.tm_min : 0);
+  ui::renderMenu(*frame, nowWday(), dayTitle(0), ok ? t.tm_hour : -1, ok ? t.tm_min : 0);
   presentAll();
   homeMinute = ok ? t.tm_min : -1;
 }
@@ -653,6 +674,7 @@ static void timerLoop(bool tap, int tx, int ty, bool home) {
     if (tap) {
       tmDone = false;
       tmRemain = tmTotal;
+      if (Board::CAN_DIM) { board.setBrightness(255); lastBright = -1; }
       if (home) openApp(APP_HOME);
       else drawTimerFull();
       return;
@@ -660,6 +682,7 @@ static void timerLoop(bool tap, int tx, int ty, bool home) {
     bool blink = ((millis() / 400) % 2) == 0;
     if (blink != tmBlink) {
       tmBlink = blink;
+      if (Board::CAN_DIM) board.setBrightness(blink ? 255 : 100);
       drawTimerTick(blink);
     }
     return;
@@ -797,6 +820,105 @@ static void pickRun() {
   lastInteract = millis();
 }
 
+// ---------------- 오늘의 뉴스 ----------------
+// 받은 데이터를 곧바로 해석기에 넘기는 통로 (본문 전체를 메모리에 쌓지 않음)
+class RssSink : public Stream {
+ public:
+  RssParser parser;
+  size_t write(uint8_t c) override { char ch = (char)c; parser.feed(&ch, 1); return 1; }
+  size_t write(const uint8_t* b, size_t n) override { parser.feed((const char*)b, n); return n; }
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  void flush() {}
+};
+static bool fetchNews(String& err) {
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setTimeout(15000);
+  http.setConnectTimeout(10000);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  if (!http.begin(client, cfgNews)) { err = "뉴스 주소를 확인해 주세요"; return false; }
+  int code = http.GET();
+  if (code != 200) { err = "서버 응답 " + String(code); http.end(); return false; }
+  RssSink sink;
+  http.writeToStream(&sink);
+  http.end();
+  if (sink.parser.items.empty()) { err = "뉴스를 찾지 못했어요"; return false; }
+  newsItems.clear();
+  for (size_t i = 0; i < sink.parser.items.size(); i++) {
+    ui::NewsItem n;
+    n.title = sink.parser.items[i].title;
+    n.source = sink.parser.items[i].source;
+    n.link = sink.parser.items[i].link;
+    newsItems.push_back(n);
+  }
+  return true;
+}
+static std::string newsStamp() {
+  if (!newsOk) return std::string();
+  struct tm t;
+  if (!localNow(t)) return std::string();
+  uint32_t ago = (millis() - newsAt) / 60000UL;
+  char b[40];
+  if (ago < 1) snprintf(b, sizeof b, "방금 받음");
+  else snprintf(b, sizeof b, "%u분 전 받음", (unsigned)ago);
+  return std::string(b);
+}
+static void drawNews(const std::string& msg) {
+  ui::renderNews(*frame, nowWday(), newsItems, newsPage, msg, newsStamp());
+  presentAll();
+}
+static void loadNews() {
+  if (WiFi.status() != WL_CONNECTED) {
+    if (newsOk) drawNews("");
+    else drawNews("Wi-Fi에 연결되어 있지 않아요");
+    return;
+  }
+  if (newsOk && millis() - newsAt < 30UL * 60000UL) { drawNews(""); return; }  // 30분마다 새로 받음
+  drawNews(newsOk ? "" : "뉴스를 불러오는 중이에요");
+  String err;
+  if (fetchNews(err)) {
+    newsOk = true;
+    newsAt = millis();
+    newsPage = 0;
+    drawNews("");
+  } else if (!newsOk) {
+    drawNews(std::string("뉴스를 불러오지 못했어요\n") + err.c_str());
+  }
+  lastInteract = millis();
+}
+
+// ---------------- 게임 (풍선 팡팡) ----------------
+static void openGame() {
+  game::renderBase(*base);
+  gm.best = prefs.getInt("best", 0);
+  gm.clearAll();
+  gm.state = game::READY;
+  gm.rng ^= millis();
+  gmLast = millis();
+  gmPrevDown = true;  // 메뉴를 누른 손가락이 떨어질 때까지 무시
+}
+static void gameTick() {
+  uint16_t x = 0, y = 0;
+  bool down = board.getTouch(&x, &y);
+  bool pressed = down && !gmPrevDown;
+  gmPrevDown = down;
+  if (down) lastInteract = millis();
+  const ui::Btn hb = ui::HOME_BTN;
+  if (pressed && ui::hit(hb, x, y)) { openApp(APP_HOME); return; }
+  uint32_t now = millis();
+  float dt = (now - gmLast) / 1000.f;
+  gmLast = now;
+  bool ended = gm.update(dt, pressed, x, y);
+  if (ended && gm.newBest) prefs.putInt("best", gm.best);
+  copyAll(frame, base);
+  gm.render(*frame);
+  presentAll();
+  if (gm.state != game::PLAY && millis() - lastInteract > 120000UL) goMeal();
+}
+
 // ---------------- 바로가기 ----------------
 // USB로 연결된 PC의 "PC 연결" 페이지가 이 줄을 읽고 사이트를 엽니다.
 static void sendOpenUrl(const std::string& url) {
@@ -825,6 +947,7 @@ static void handleRoot() {
   JsonDocument doc;
   doc["pin"] = setPin;
   doc["cal"] = cfgCal;
+  doc["news"] = cfgNews;
   doc["count"] = cfgCount;
   std::string names;
   for (size_t i = 0; i < cfgNames.size(); i++) { names += cfgNames[i]; names += "\n"; }
@@ -846,6 +969,8 @@ static void handleSave() {
   lastInteract = millis();
   if (server.arg("pin") != setPin) { sendPage(403, PAGE_BAD); return; }
   std::string cal = trim(std::string(server.arg("cal").c_str()));
+  std::string news = trim(std::string(server.arg("news").c_str()));
+  if (!news.empty() && news.compare(0, 4, "http") != 0) news = "https://" + news;
   int count = atoi(server.arg("count").c_str());
   if (count < 1) count = 25;
   if (count > 60) count = 60;
@@ -873,6 +998,8 @@ static void handleSave() {
     links += n + "\t" + u + "\n";
   }
   prefs.putString("cal", cal.c_str());
+  prefs.putString("news", news.c_str());
+  newsOk = false;
   prefs.putInt("count", count);
   prefs.putString("names", names.c_str());
   prefs.putString("links", links.c_str());
@@ -897,6 +1024,8 @@ static void openApp(App a) {
     case APP_SCHED: schedTomorrow = false; schedOk[0] = schedOk[1] = false; loadSched(); break;  // 열 때마다 새로 받음
     case APP_PICK: drawPickFull(pickLast > 0); break;
     case APP_LINKS: ui::renderLinks(*frame, nowWday(), cfgLinks); presentAll(); break;
+    case APP_NEWS: loadNews(); break;
+    case APP_GAME: openGame(); break;
     case APP_SETTINGS:
       setPin = String(1000 + (int)random(9000L));
       if (WiFi.status() == WL_CONNECTED) { server.begin(); serverOn = true; }
@@ -922,6 +1051,7 @@ static void goMeal() {
   }
 }
 static void appLoop() {
+  if (app == APP_GAME) { gameTick(); return; }
   int tx = 0, ty = 0;
   bool tap = waitTap(tx, ty);
   const ui::Btn hb = ui::HOME_BTN;
@@ -930,14 +1060,18 @@ static void appLoop() {
   switch (app) {
     case APP_HOME: {
       if (tap) {
-        for (int i = 0; i < 6; i++) {
-          if (!ui::hit(ui::tileRect(i), tx, ty)) continue;
-          if (i == 0) goMeal();
-          else if (i == 1) openApp(APP_SCHED);
-          else if (i == 2) openApp(APP_TIMER);
-          else if (i == 3) openApp(APP_PICK);
-          else if (i == 4) openApp(APP_LINKS);
-          else openApp(APP_SETTINGS);
+        for (int i = 0; i < ui::MI_COUNT; i++) {
+          if (!ui::hit(ui::menuRect(i), tx, ty)) continue;
+          switch (i) {
+            case ui::MI_MEAL: goMeal(); break;
+            case ui::MI_SCHED: openApp(APP_SCHED); break;
+            case ui::MI_NEWS: openApp(APP_NEWS); break;
+            case ui::MI_TIMER: openApp(APP_TIMER); break;
+            case ui::MI_PICK: openApp(APP_PICK); break;
+            case ui::MI_GAME: openApp(APP_GAME); break;
+            case ui::MI_LINKS: openApp(APP_LINKS); break;
+            default: openApp(APP_SETTINGS); break;
+          }
           return;
         }
       }
@@ -973,6 +1107,7 @@ static void appLoop() {
           if (!ui::hit(ui::linkRect(i), tx, ty)) continue;
           linkSel = i;
           sendOpenUrl(cfgLinks[i].url);
+          qrBack = APP_LINKS;
           app = APP_QR;
           ui::renderQR(*frame, nowWday(), cfgLinks[i]);
           presentAll();
@@ -982,9 +1117,35 @@ static void appLoop() {
       if (idle > 90000UL) goMeal();
       break;
     case APP_QR:
-      if (tap) openApp(APP_LINKS);
-      else if (idle > 120000UL) goMeal();
+      if (tap) {
+        if (qrBack == APP_NEWS) { app = APP_NEWS; lastInteract = millis(); drawNews(""); }
+        else openApp(APP_LINKS);
+      } else if (idle > 120000UL) goMeal();
       break;
+    case APP_NEWS: {
+      const ui::Btn bp = ui::NEWS_PREV, bn = ui::NEWS_NEXT;
+      int pagesN = ((int)newsItems.size() + ui::NEWS_PER_PAGE - 1) / ui::NEWS_PER_PAGE;
+      if (home) { openApp(APP_HOME); break; }
+      if (tap && pagesN > 1 && ui::hit(bn, tx, ty)) { newsPage = (newsPage + 1) % pagesN; drawNews(""); break; }
+      if (tap && pagesN > 1 && ui::hit(bp, tx, ty)) { newsPage = (newsPage + pagesN - 1) % pagesN; drawNews(""); break; }
+      if (tap) {
+        for (int i = 0; i < ui::NEWS_PER_PAGE; i++) {
+          int idx = newsPage * ui::NEWS_PER_PAGE + i;
+          if (idx >= (int)newsItems.size() || !ui::hit(ui::newsRowRect(i), tx, ty)) continue;
+          ui::Link l;
+          l.name = newsItems[idx].title;
+          l.url = newsItems[idx].link;
+          sendOpenUrl(l.url);
+          qrBack = APP_NEWS;
+          app = APP_QR;
+          ui::renderQR(*frame, nowWday(), l);
+          presentAll();
+          return;
+        }
+      }
+      if (idle > 180000UL) goMeal();
+      break;
+    }
     case APP_SETTINGS:
       if (serverOn) server.handleClient();
       if (home) openApp(APP_HOME);
@@ -1010,13 +1171,14 @@ void setup() {
   ui::detectByteOrder(*frame);
 
   improvUart.fwVersion = FW_VERSION;
+  improvUart.deviceName = board.name();
   improvUart.onWifi = onImprovWifi;
   improvUart.isConnected = []() { return WiFi.status() == WL_CONNECTED; };
   improvUart.begin(&Serial);
 
   statusWday = 1;
   showStatus(ui::ICON_BOWL, "황남초 급식", "오늘은 뭐 먹지?");
-  board.backlight(true);
+  board.setBrightness(255);
 
   configTzTime("KST-9", "pool.ntp.org", "time.google.com", "kr.pool.ntp.org");
   prefs.begin("meal", false);

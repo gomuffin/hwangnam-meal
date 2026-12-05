@@ -39,6 +39,11 @@
   .btn:hover{transform:translateY(-2px);box-shadow:0 14px 36px rgba(255,143,163,.5)}
   .warn{display:block;padding:14px 16px;border-radius:14px;background:rgba(255,107,107,.14);border:1px solid rgba(255,107,107,.35);color:#ffd0d0;font-size:15px;line-height:1.55}
   .meta{margin-top:14px;font-size:13px;color:var(--sub)}
+  .boards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .board{display:flex;flex-direction:column;gap:6px;padding:16px;border-radius:16px;border:1px solid var(--line);background:rgba(255,255,255,.04)}
+  .board b{font-size:17px}.board span{font-size:13px;color:var(--sub);line-height:1.5}.board .tip{color:#ffd39a}
+  .board .btn{margin-top:8px;padding:13px 16px;font-size:16px}
+  @media (max-width:560px){.boards{grid-template-columns:1fr}}
   .device{position:relative;justify-self:center;width:min(520px,92vw);aspect-ratio:5/3.15;border-radius:28px;padding:18px;
     background:linear-gradient(145deg,#d9dce3,#8b9099 45%,#e8eaef 70%,#9aa0a8);box-shadow:0 40px 80px rgba(0,0,0,.6), inset 0 2px 0 rgba(255,255,255,.7);
     transform:perspective(1200px) rotateY(-12deg) rotateX(4deg);transition:transform .6s}
@@ -76,23 +81,40 @@
 
   <div class="hero">
     <div>
-      <h1>오늘의 급식을<br><em>7인치 화면</em>에 띄우세요</h1>
-      <p class="lead">Waveshare ESP32-S3 7인치 터치 디스플레이를 USB로 꽂고 버튼 한 번이면 끝. 프로그램 설치 없이 브라우저에서 바로 펌웨어를 굽고 Wi-Fi까지 연결합니다.</p>
+      <h1>오늘의 급식을<br><em>책상 위 화면</em>에 띄우세요</h1>
+      <p class="lead">ESP32-S3 터치 디스플레이(7인치·4인치)를 USB로 꽂고 버튼 한 번이면 끝. 프로그램 설치 없이 브라우저에서 바로 펌웨어를 굽고 Wi-Fi까지 연결합니다.</p>
       <div class="chips">
         <span class="chip">🍚 NEIS 실시간 급식</span><span class="chip">🔥 칼로리·영양 정보</span>
         <span class="chip">👆 밀어서 다음 급식</span><span class="chip">📅 구글 달력 오늘 일정</span>
-        <span class="chip">⏱️ 타이머</span><span class="chip">🎲 발표 뽑기</span><span class="chip">🔗 PC 바로가기</span>
+        <span class="chip">📰 오늘의 뉴스</span><span class="chip">⏱️ 타이머</span><span class="chip">🎲 발표 뽑기</span>
+        <span class="chip">🎈 풍선 팡팡 게임</span><span class="chip">🔗 PC 바로가기</span>
       </div>
       <div class="install">
         <h2>USB로 바로 설치</h2>
-        <p>디스플레이 뒷면의 <b>UART</b>라고 적힌 USB-C 단자를 컴퓨터에 연결한 뒤 버튼을 누르세요. (UART 선택 스위치는 UART1 쪽)</p>
-        <esp-web-install-button manifest="manifest.json">
-          <button class="btn" slot="activate">⚡ 디스플레이에 설치하기</button>
-          <span class="warn" slot="unsupported">이 브라우저는 USB 설치를 지원하지 않아요. <b>PC/Mac의 크롬(Chrome) 또는 엣지(Edge)</b>로 열어 주세요. (모바일·사파리·파이어폭스 불가)</span>
-          <span class="warn" slot="not-allowed">보안 연결(https)에서만 설치할 수 있어요.</span>
-        </esp-web-install-button>
+        <p>가지고 있는 디스플레이를 고르고, USB-C 케이블로 컴퓨터에 연결한 뒤 버튼을 누르세요.</p>
+        <div class="boards">
+          <div class="board">
+            <b>7인치 가로형</b><span>Waveshare ESP32-S3-Touch-LCD-7 · 800×480</span>
+            <span class="tip">뒷면의 <u>UART</u> 단자에 연결, UART 스위치는 UART1 쪽</span>
+            <esp-web-install-button manifest="manifest-7inch.json">
+              <button class="btn" slot="activate">⚡ 7인치에 설치</button>
+              <span class="warn" slot="unsupported">PC의 크롬 또는 엣지로 열어 주세요.</span>
+              <span class="warn" slot="not-allowed">보안 연결(https)에서만 설치할 수 있어요.</span>
+            </esp-web-install-button>
+          </div>
+          <div class="board">
+            <b>4인치 정사각형</b><span>ESP32-4848S040 (86박스) · 480×480</span>
+            <span class="tip">옆면의 USB-C 단자에 연결</span>
+            <esp-web-install-button manifest="manifest-4inch.json">
+              <button class="btn" slot="activate">⚡ 4인치에 설치</button>
+              <span class="warn" slot="unsupported">PC의 크롬 또는 엣지로 열어 주세요.</span>
+              <span class="warn" slot="not-allowed">보안 연결(https)에서만 설치할 수 있어요.</span>
+            </esp-web-install-button>
+          </div>
+        </div>
         <div class="meta" id="ver">펌웨어 정보를 불러오는 중…</div>
-        <div class="meta">설치 후 바로가기 기능을 쓰려면 → <a href="pc.html" style="color:#ffd39a;font-weight:700">PC 연결 페이지 열기</a></div>
+        <div class="meta">맞지 않는 쪽을 설치하면 화면이 나오지 않아요. 그럴 땐 맞는 쪽으로 다시 설치하면 됩니다.</div>
+        <div class="meta">설치 후 바로가기·뉴스를 PC에서 열려면 → <a href="pc.html" style="color:#ffd39a;font-weight:700">PC 연결 페이지 열기</a></div>
       </div>
     </div>
     <div class="device"><div class="glowring"></div><div class="bezel"><img src="img/intro.gif" alt="급식 화면 미리보기"></div></div>
@@ -111,9 +133,11 @@
 
   <section>
     <h2 class="title">화면 미리보기</h2>
-    <p class="desc">요일마다 색이 바뀌고, 음식 종류에 맞는 아이콘이 자동으로 붙어요. (예시 화면)</p>
+    <p class="desc">요일마다 색이 바뀌고, 음식 종류에 맞는 아이콘이 자동으로 붙어요. (7인치 예시 화면)</p>
     <div class="gallery">
       <figure class="shot"><img src="img/home.png" alt=""><figcaption>화면을 톡 누르면 나오는 메뉴</figcaption></figure>
+      <figure class="shot"><img src="img/game.gif" alt=""><figcaption>풍선 팡팡 — 터치해서 터트리는 게임</figcaption></figure>
+      <figure class="shot"><img src="img/news.png" alt=""><figcaption>오늘의 뉴스 — 누르면 PC에서 기사 열기</figcaption></figure>
       <figure class="shot"><img src="img/schedule.png" alt=""><figcaption>구글 달력 오늘·내일 일정</figcaption></figure>
       <figure class="shot"><img src="img/timer.png" alt=""><figcaption>타이머 (끝나면 화면이 깜빡여요)</figcaption></figure>
       <figure class="shot"><img src="img/picker.png" alt=""><figcaption>발표 뽑기 (번호 또는 이름)</figcaption></figure>
@@ -125,6 +149,19 @@
       <figure class="shot"><img src="img/nomeal.png" alt=""><figcaption>주말·방학엔 큰 시계 + 다음 급식 예고</figcaption></figure>
       <figure class="shot"><img src="img/wifi.png" alt=""><figcaption>처음 켰을 때 Wi-Fi 안내</figcaption></figure>
       <figure class="shot"><img src="img/splash.png" alt=""><figcaption>부팅 화면</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="title">4인치 화면</h2>
+    <p class="desc">같은 기능이 정사각형 화면에 맞게 배치됩니다. (예시 화면)</p>
+    <div class="gallery">
+      <figure class="shot"><img src="img/4/meal_today.png" alt=""><figcaption>오늘의 급식</figcaption></figure>
+      <figure class="shot"><img src="img/4/home.png" alt=""><figcaption>메뉴</figcaption></figure>
+      <figure class="shot"><img src="img/4/game_play.png" alt=""><figcaption>풍선 팡팡</figcaption></figure>
+      <figure class="shot"><img src="img/4/news.png" alt=""><figcaption>오늘의 뉴스</figcaption></figure>
+      <figure class="shot"><img src="img/4/timer.png" alt=""><figcaption>타이머</figcaption></figure>
+      <figure class="shot"><img src="img/4/nomeal.png" alt=""><figcaption>급식 없는 날</figcaption></figure>
     </div>
   </section>
 
@@ -190,7 +227,7 @@
       <li>아이디/비밀번호를 웹 페이지에서 입력하는 방식(캡티브 포털)이나 기업용(802.1X) Wi-Fi는 쓸 수 없어요. 휴대폰 핫스폿이나 일반 공유기 Wi-Fi를 사용하세요.</li>
       <li>Wi-Fi를 바꾸려면 USB를 연결하고 이 페이지에서 다시 <kbd>디스플레이에 설치하기</kbd> → <kbd>Change Wi-Fi</kbd>를 누르세요.</li></ul></details>
     <details><summary>🖥️ 설치는 됐는데 화면이 안 나와요</summary>
-      <ul><li>이 펌웨어는 <b>Waveshare ESP32-S3-Touch-LCD-7 (800×480, 터치 모델)</b> 전용입니다. 4인치 보드에는 맞지 않습니다.</li>
+      <ul><li>7인치(Waveshare ESP32-S3-Touch-LCD-7)와 4인치(ESP32-4848S040)는 펌웨어가 다릅니다. 가진 보드에 맞는 버튼으로 다시 설치해 보세요.</li>
       <li>전원을 뽑았다 다시 꽂아 보세요. 그래도 검은 화면이면 보드 모델(뒷면 인쇄)을 확인해 주세요.</li></ul></details>
     <details><summary>🏫 다른 학교 급식을 보고 싶어요</summary>
       <p>펌웨어 소스의 <kbd>OFFICE_CODE</kbd>·<kbd>SCHOOL_CODE</kbd> 값을 바꾸면 됩니다. (황남초: R10 / 8771108)</p></details>
@@ -202,8 +239,8 @@
   </footer>
 </div>
 <script>
-fetch('manifest.json',{cache:'no-store'}).then(r=>r.json()).then(m=>{
-  document.getElementById('ver').textContent = `펌웨어 v${m.version} · Waveshare ESP32-S3-Touch-LCD-7 · 설치 시간 약 2~4분`;
+fetch('manifest-7inch.json',{cache:'no-store'}).then(r=>r.json()).then(m=>{
+  document.getElementById('ver').textContent = `펌웨어 v${m.version} · 설치 시간 약 3~5분`;
 }).catch(()=>{document.getElementById('ver').textContent='펌웨어 빌드가 아직 준비되지 않았어요.';});
 </script>
 </body>

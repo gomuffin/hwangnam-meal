@@ -1,5 +1,5 @@
 #!/bin/bash
-# 사용: tools/preview/build.sh <LovyanGFX 경로> <출력 폴더>
+# 사용: [EXTRA=-DBOARD_SQUARE4] tools/preview/build.sh <LovyanGFX 경로> <출력 폴더>
 set -e
 LGFX=${1:-../lgfx}
 OUT=${2:-preview_out}
@@ -17,6 +17,6 @@ for f in $SRCS $CSRCS; do
   fi
   OBJS="$OBJS $o"
 done
-g++ -O2 -std=c++17 -Wall -Wno-unused-function -DLGFX_SDL -I$LGFX/src $(pkg-config --cflags sdl2) \
+g++ -O2 -std=c++17 -Wall -Wno-unused-function $EXTRA -DLGFX_SDL -I$LGFX/src $(pkg-config --cflags sdl2) \
   "$HERE/preview.cpp" $OBJS $(pkg-config --libs sdl2) -lpthread -o /tmp/meal_preview
 /tmp/meal_preview "$OUT"
