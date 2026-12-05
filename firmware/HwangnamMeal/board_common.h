@@ -19,7 +19,7 @@ class RgbPanel {
  public:
   // pins: 데이터 핀 16개. 그리기 버퍼(LovyanGFX 스프라이트)는 RGB565의 상위 바이트가 먼저 오므로
   //       [G3 G4 G5 R0 R1 R2 R3 R4, B0 B1 B2 B3 B4 G0 G1 G2] 순서로 넘겨 변환 없이 내보냄.
-  bool begin(int w, int h, const RgbTiming& t, int hsync, int vsync, int de, int pclk, const int* pins) {
+  bool begin(int w, int h, const RgbTiming& t, int hsync, int vsync, int de, int pclk, const int* pins, int bounceLines) {
     w_ = w;
     h_ = h;
     esp_lcd_rgb_panel_config_t cfg = {};
@@ -37,7 +37,7 @@ class RgbPanel {
     cfg.data_width = 16;
     cfg.bits_per_pixel = 16;
     cfg.num_fbs = 1;
-    cfg.bounce_buffer_size_px = w * 10;  // 흔들림 방지의 핵심
+    cfg.bounce_buffer_size_px = w * bounceLines;  // 흔들림 방지의 핵심. 클수록 Wi-Fi 등에 밀려도 줄이 깨지지 않음 (w*h의 약수여야 함)
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 3, 0)
     cfg.dma_burst_size = 64;
 #else

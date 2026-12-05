@@ -4,6 +4,9 @@
 #include <cstdio>
 #include <string>
 #include "../../firmware/HwangnamMeal/game.h"
+#include "../../firmware/HwangnamMeal/article.h"
+#include <fstream>
+#include <sstream>
 
 static void dump(LGFX_Sprite& s, const std::string& path) {
   FILE* f = fopen(path.c_str(), "wb");
@@ -132,6 +135,35 @@ int main(int argc, char** argv) {
   ui::renderLinks(s, 1, links); dump(s, out + "/links.rgb");
   ui::renderQR(s, 1, links[0]); dump(s, out + "/qr.rgb");
   ui::renderSettings(s, 1, true, "Hwangnam_2G", "http://192.168.0.37", "4821", "1.0.3"); dump(s, out + "/settings.rgb");
+
+  {  // 기사 읽기: 예시 HTML을 해석해 그림과 함께 표시
+    std::string html = "<html><head><meta charset=\"utf-8\"><meta property=\"og:image\" content=\"https://img.example.com/a.jpg\">"
+      "<meta property=\"og:description\" content=\"요약 문장\"><style>p{color:red}</style><script>var x='<p>가짜 문단입니다 가짜 문단입니다 가짜 문단입니다</p>';</script></head><body>"
+      "<p>짧은 줄</p>"
+      "<p>(예시=가나뉴스) 홍길동 기자 = 이 글은 화면 배치를 확인하기 위한 <b>예시 기사</b>입니다. 실제 기사가 아니며, 본문을 문단 단위로 추려 내는 기능을 시험합니다.</p>"
+      "<P class=\"x\">둘째 문단입니다. 긴 문장이 화면 폭에 맞게 여러 줄로 나뉘는지, 띄어쓰기에서 자연스럽게 줄이 바뀌는지 확인합니다. &quot;따옴표&quot;와 &amp; 기호도 제대로 나와야 합니다.</P>"
+      "<p>셋째 문단입니다. 쪽이 넘어가는 것을 보기 위해 내용을 조금 더 길게 적습니다. 이전과 다음 버튼으로 쪽을 넘기고, 목록 버튼으로 뉴스 목록에 돌아갑니다.</p>"
+      "<p>넷째 문단입니다. 대표 사진이 있으면 본문 위에 표시되고, 풀 수 없는 형식이면 글만 나옵니다. 이 문단까지 나오면 두 번째 쪽으로 넘어갑니다.</p>"
+      "<p>hong@example.com 무단 전재 및 재배포 금지 무단 전재 및 재배포 금지</p></body></html>";
+    Article a;
+    bool ok = parseArticle(html, a);
+    printf("article ok=%d paras=%d image=%s\n", ok, (int)a.paras.size(), a.image.c_str());
+    std::ifstream jf("/tmp/sample.jpg", std::ios::binary);
+    std::stringstream ss; ss << jf.rdbuf();
+    std::string jpg = ss.str();
+    int w = 0, h = 0; bool prog = false;
+    bool jok = jpegInfo((const uint8_t*)jpg.data(), jpg.size(), w, h, prog);
+    float sc = (float)(ui::W - 80) / w, sh = 190.f / h; if (sh < sc) sc = sh; if (sc > 1) sc = 1;
+    printf("jpeg ok=%d %dx%d prog=%d scale=%.3f\n", jok, w, h, prog, sc);
+    auto rows = ui::layoutArticle(s, "예시 제목: 긴 제목이 여러 줄로 나뉘어 표시되는지 확인하는 기사", a.paras, (int)(h * sc));
+    auto pg = ui::paginate(rows, ui::ART_BOTTOM - ui::ART_TOP);
+    printf("rows=%d pages=%d\n", (int)rows.size(), (int)pg.size());
+    for (int k = 0; k < (int)pg.size() && k < 2; k++) {
+      int to = k + 1 < (int)pg.size() ? pg[k + 1] : (int)rows.size();
+      ui::renderArticle(s, 1, rows, pg[k], to, k, (int)pg.size(), "가나뉴스", (const uint8_t*)jpg.data(), jpg.size(), w, sc);
+      dump(s, out + (k == 0 ? "/article1.rgb" : "/article2.rgb"));
+    }
+  }
 
   // 등장 애니메이션 프레임 (펌웨어 playIntro와 동일 로직)
   c.index = 0;

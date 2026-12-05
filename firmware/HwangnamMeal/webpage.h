@@ -29,8 +29,10 @@ static const char PAGE_FORM[] = R"HTML(<form method="post" action="/save" accept
 <p>설치 사이트의 안내대로 만든 Apps Script 웹 앱 주소(https://script.google.com/macros/s/.../exec)를 붙여 넣으세요. 비워 두면 일정 기능을 쓰지 않습니다.</p>
 <input name="cal" id="cal" placeholder="https://script.google.com/macros/s/.../exec">
 <h2>뉴스</h2>
-<p>뉴스 제목을 받아올 RSS 주소입니다. 비워 두면 기본값(구글 뉴스 한국 주요 뉴스)을 씁니다. 언론사나 기관의 RSS 주소로 바꿀 수 있습니다.</p>
-<input name="news" id="news" placeholder="https://news.google.com/rss?hl=ko&gl=KR&ceid=KR:ko">
+<p>뉴스를 받아올 RSS 주소입니다. 비워 두면 기본값(연합뉴스 최신 기사)을 씁니다. 다른 언론사의 RSS 주소로 바꿀 수 있습니다. 구글 뉴스 주소는 제목만 볼 수 있고 본문은 PC에서 열립니다.</p>
+<input name="news" id="news" placeholder="https://www.yna.co.kr/rss/news.xml">
+<h2>화면</h2>
+<p><label><input type="checkbox" name="inv" id="inv" style="width:auto;margin-right:8px">화면 신호 반전 — 화면에 작은 점이 자글자글 반짝일 때만 켜 보세요. 저장하면 디스플레이가 다시 켜집니다.</label></p>
 <h2>발표 뽑기</h2>
 <p>학생 수 (이름을 넣지 않았을 때 1번부터 이 번호까지 뽑습니다)</p>
 <input name="count" id="count" type="number" min="1" max="60">
@@ -45,6 +47,7 @@ const C = /*CFG*/;
 document.getElementById('pin').value = C.pin;
 document.getElementById('cal').value = C.cal;
 document.getElementById('news').value = C.news;
+document.getElementById('inv').checked = !!C.inv;
 document.getElementById('count').value = C.count;
 document.getElementById('names').value = C.names;
 const box = document.getElementById('links');

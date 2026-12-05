@@ -180,4 +180,73 @@ inline void renderNews(Spr& s, int wday, const std::vector<NewsItem>& items, int
   }
 }
 
+// ============================================================ 기사 읽기
+enum ArtRowType : uint8_t { ART_TITLE, ART_TEXT, ART_GAP, ART_IMAGE };
+struct ArtRow { ArtRowType type; std::string text; int h; };
+static constexpr int ART_X = 32, ART_TOP = 78, ART_BOTTOM = 418;
+// 아래 버튼 4개: 0 목록, 1 이전, 2 다음, 3 PC 열기
+inline Btn artBtn(int i) {
+  const int bw = (W - 32 - 24) / 4;
+  return {16 + i * (bw + 8), 432, bw, 42};
+}
+inline std::vector<ArtRow> layoutArticle(Spr& s, const std::string& title, const std::vector<std::string>& paras, int imgH) {
+  std::vector<ArtRow> rows;
+  const int tw = W - 2 * ART_X - 10;
+  if (imgH > 0) {
+    rows.push_back({ART_IMAGE, std::string(), imgH});
+    rows.push_back({ART_GAP, std::string(), 12});
+  }
+  for (auto& l : wrapText(s, FONT_MENU, title, tw, 4)) rows.push_back({ART_TITLE, l, 36});
+  rows.push_back({ART_GAP, std::string(), 14});
+  for (auto& p : paras) {
+    for (auto& l : wrapText(s, FONT_BODY, p, tw, 400)) rows.push_back({ART_TEXT, l, 30});
+    rows.push_back({ART_GAP, std::string(), 14});
+  }
+  return rows;
+}
+// 쪽마다 시작하는 줄 번호
+inline std::vector<int> paginate(const std::vector<ArtRow>& rows, int avail) {
+  std::vector<int> starts;
+  int i = 0, n = (int)rows.size();
+  while (i < n) {
+    while (i < n && rows[i].type == ART_GAP) i++;
+    if (i >= n) break;
+    int start = i, sum = 0;
+    while (i < n && sum + rows[i].h <= avail) sum += rows[i++].h;
+    if (i == start) i++;
+    starts.push_back(start);
+  }
+  if (starts.empty()) starts.push_back(0);
+  return starts;
+}
+inline void renderArticle(Spr& s, int wday, const std::vector<ArtRow>& rows, int from, int to, int page, int pages,
+                          const std::string& source, const uint8_t* jpg, size_t jpgLen, int imgW, float imgScale) {
+  const Theme& th = themeFor(wday);
+  drawBackground(s, th, 6161u);
+  homeButton(s);
+  std::string src = source.empty() ? std::string("뉴스") : source;
+  float ss = fitText(s, FONT_BODY, src, W - 200, 0.8f);
+  text(s, FONT_BODY, src, 74, 40, th.accent2, TD::middle_left, ss);
+  char b[16];
+  snprintf(b, sizeof b, "%d / %d", (page + 1) % 1000, pages % 1000);
+  text(s, FONT_LABEL, b, W - 22, 40, mix(WHITE, th.bottom, 0.2f), TD::middle_right);
+  glassCard(s, 16, 64, W - 32, 360, 22);
+  int y = ART_TOP;
+  for (int i = from; i < to && i < (int)rows.size(); i++) {
+    const ArtRow& r = rows[i];
+    if (r.type == ART_TITLE) text(s, FONT_MENU, r.text, ART_X, y + r.h / 2 + 1, WHITE, TD::middle_left);
+    else if (r.type == ART_TEXT) text(s, FONT_BODY, r.text, ART_X, y + r.h / 2 + 1, mix(WHITE, th.bottom, 0.1f), TD::middle_left);
+    else if (r.type == ART_IMAGE && jpg && jpgLen) {
+      int iw = (int)(imgW * imgScale);
+      s.drawJpg(jpg, jpgLen, (W - iw) / 2, y, 0, 0, 0, 0, imgScale, imgScale);
+    }
+    y += r.h;
+  }
+  static const char* LB[4] = {"목록", "이전", "다음", "PC 열기"};
+  for (int i = 0; i < 4; i++) {
+    bool off = (i == 1 && page <= 0) || (i == 2 && page >= pages - 1);
+    button(s, artBtn(i), LB[i], FONT_LABEL, WHITE, off ? 16 : 40, off ? mix(WHITE, th.bottom, 0.6f) : WHITE);
+  }
+}
+
 }  // namespace ui

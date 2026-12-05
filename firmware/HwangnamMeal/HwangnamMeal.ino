@@ -20,6 +20,7 @@
 #include "ui.h"
 #include "apps.h"
 #include "game.h"
+#include "article.h"
 #include "webpage.h"
 #include "improv.h"
 
@@ -54,7 +55,7 @@ std::vector<Page> pages;
 int curPage = 0, homePage = 0, builtDay = -1;
 
 // 메뉴에서 여는 앱
-enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS, APP_NEWS, APP_GAME };
+enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS, APP_NEWS, APP_GAME, APP_ARTICLE };
 App app = APP_MEAL;
 int homeMinute = -1, lastBright = -1;
 App qrBack = APP_LINKS;              // QR 화면에서 돌아갈 곳
@@ -65,6 +66,14 @@ uint32_t newsAt = 0;
 bool newsOk = false;
 int newsPage = 0;
 
+// 기사 읽기
+Article art;
+std::vector<ui::ArtRow> artRows;
+std::vector<int> artPages;
+std::string artJpg;
+int artPage = 0, artIdx = 0, artImgW = 0;
+float artScale = 1;
+
 // 게임
 game::Game gm;
 uint32_t gmLast = 0;
@@ -73,7 +82,9 @@ bool gmPrevDown = false;
 // 설정값 (기기에만 저장)
 String cfgCal;                       // 구글 달력 Apps Script 주소
 String cfgNews;                      // 뉴스 RSS 주소
-static const char* DEFAULT_NEWS = "https://news.google.com/rss?hl=ko&gl=KR&ceid=KR:ko";
+static const char* DEFAULT_NEWS = "https://www.yna.co.kr/rss/news.xml";                        // 본문을 읽을 수 있는 언론사 RSS
+static const char* GOOGLE_NEWS = "https://news.google.com/rss?hl=ko&gl=KR&ceid=KR:ko";          // 예비 (제목만)
+bool cfgPclkInv = false;             // 화면 신호 반전 (자글거리는 점이 보일 때)
 int cfgCount = 25;                   // 학생 수
 std::vector<std::string> cfgNames;   // 학생 이름 (선택)
 std::vector<ui::Link> cfgLinks;      // 바로가기
@@ -100,6 +111,9 @@ String setPin;
 bool serverOn = false;
 
 static void openApp(App a);
+static void openArticle(int idx);
+static void drawNews(const std::string& msg);
+static void sendOpenUrl(const std::string& url);
 static void goMeal();
 static void leaveApps();
 
@@ -587,7 +601,7 @@ static void pickReset() {
 static void loadConfig() {
   cfgCal = prefs.getString("cal", "");
   cfgNews = prefs.getString("news", DEFAULT_NEWS);
-  if (cfgNews.length() == 0) cfgNews = DEFAULT_NEWS;
+  if (cfgNews.length() == 0 || cfgNews == GOOGLE_NEWS) cfgNews = DEFAULT_NEWS;
   cfgCount = prefs.getInt("count", 25);
   if (cfgCount < 1) cfgCount = 1;
   if (cfgCount > 60) cfgCount = 60;
@@ -832,19 +846,48 @@ class RssSink : public Stream {
   int peek() override { return -1; }
   void flush() {}
 };
-static bool fetchNews(String& err) {
-  WiFiClientSecure client;
-  client.setInsecure();
+// 받은 데이터를 문자열에 모으는 통로 (cap 바이트까지만)
+class BufSink : public Stream {
+ public:
+  std::string data;
+  size_t cap;
+  explicit BufSink(size_t c) : cap(c) {}
+  size_t write(uint8_t c) override { if (data.size() < cap) data += (char)c; return 1; }
+  size_t write(const uint8_t* b, size_t n) override {
+    if (data.size() < cap) data.append((const char*)b, n < cap - data.size() ? n : cap - data.size());
+    return n;
+  }
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  void flush() {}
+};
+// 주소의 내용을 받아 sink로 흘려보냄
+static bool httpGet(const String& url, Stream* sink, String& err) {
+  WiFiClientSecure tls;
+  tls.setInsecure();
+  WiFiClient plain;
   HTTPClient http;
   http.setTimeout(15000);
   http.setConnectTimeout(10000);
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-  if (!http.begin(client, cfgNews)) { err = "뉴스 주소를 확인해 주세요"; return false; }
+  http.setUserAgent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36");
+  bool https = strncmp(url.c_str(), "https://", 8) == 0;
+  bool ok = https ? http.begin(tls, url) : http.begin(plain, url);
+  if (!ok) { err = "주소를 확인해 주세요"; return false; }
   int code = http.GET();
   if (code != 200) { err = "서버 응답 " + String(code); http.end(); return false; }
-  RssSink sink;
-  http.writeToStream(&sink);
+  http.writeToStream(sink);
   http.end();
+  return true;
+}
+static bool fetchNews(String& err) {
+  RssSink sink;
+  bool got = httpGet(cfgNews, &sink, err) && !sink.parser.items.empty();
+  if (!got && cfgNews == DEFAULT_NEWS) {  // 기본 주소가 안 되면 예비 주소로
+    sink.parser.items.clear();
+    httpGet(String(GOOGLE_NEWS), &sink, err);
+  }
   if (sink.parser.items.empty()) { err = "뉴스를 찾지 못했어요"; return false; }
   newsItems.clear();
   for (size_t i = 0; i < sink.parser.items.size(); i++) {
@@ -888,6 +931,64 @@ static void loadNews() {
     drawNews(std::string("뉴스를 불러오지 못했어요\n") + err.c_str());
   }
   lastInteract = millis();
+}
+
+// ---------------- 기사 읽기 ----------------
+static void drawArticle() {
+  int from = artPages[artPage];
+  int to = artPage + 1 < (int)artPages.size() ? artPages[artPage + 1] : (int)artRows.size();
+  ui::renderArticle(*frame, nowWday(), artRows, from, to, artPage, (int)artPages.size(), newsItems[artIdx].source,
+                    (const uint8_t*)artJpg.data(), artJpg.size(), artImgW, artScale);
+  presentAll();
+}
+// PC에서 기사 열기 + QR
+static void openNewsQR(int idx, App back) {
+  ui::Link l;
+  l.name = newsItems[idx].title;
+  l.url = newsItems[idx].link;
+  sendOpenUrl(l.url);
+  qrBack = back;
+  app = APP_QR;
+  lastInteract = millis();
+  ui::renderQR(*frame, nowWday(), l);
+  presentAll();
+}
+static void openArticle(int idx) {
+  artIdx = idx;
+  drawNews("기사를 불러오는 중이에요");
+  String err;
+  bool ok = false;
+  {
+    BufSink page(600000);
+    page.data.reserve(65536);
+    if (httpGet(String(newsItems[idx].link.c_str()), &page, err)) ok = parseArticle(page.data, art);
+  }
+  if (!ok) { openNewsQR(idx, APP_NEWS); return; }  // 본문을 못 뽑으면 PC 열기 + QR
+  artJpg.clear();
+  artImgW = 0;
+  int imgH = 0;
+  if (art.image.compare(0, 4, "http") == 0) {
+    BufSink img(500000);
+    if (httpGet(String(art.image.c_str()), &img, err) && img.data.size() < 500000) {
+      int w = 0, h = 0;
+      bool prog = false;
+      if (jpegInfo((const uint8_t*)img.data.data(), img.data.size(), w, h, prog) && !prog) {
+        float sc = (float)(ui::W - 80) / w, sh = 190.f / h;
+        if (sh < sc) sc = sh;
+        if (sc > 1) sc = 1;
+        artJpg.swap(img.data);
+        artImgW = w;
+        artScale = sc;
+        imgH = (int)(h * sc);
+      }
+    }
+  }
+  artRows = ui::layoutArticle(*frame, newsItems[idx].title, art.paras, imgH);
+  artPages = ui::paginate(artRows, ui::ART_BOTTOM - ui::ART_TOP);
+  artPage = 0;
+  app = APP_ARTICLE;
+  lastInteract = millis();
+  drawArticle();
 }
 
 // ---------------- 게임 (풍선 팡팡) ----------------
@@ -948,6 +1049,7 @@ static void handleRoot() {
   doc["pin"] = setPin;
   doc["cal"] = cfgCal;
   doc["news"] = cfgNews;
+  doc["inv"] = cfgPclkInv;
   doc["count"] = cfgCount;
   std::string names;
   for (size_t i = 0; i < cfgNames.size(); i++) { names += cfgNames[i]; names += "\n"; }
@@ -1000,6 +1102,9 @@ static void handleSave() {
   prefs.putString("cal", cal.c_str());
   prefs.putString("news", news.c_str());
   newsOk = false;
+  bool inv = server.hasArg("inv");
+  bool invChanged = inv != cfgPclkInv;
+  if (invChanged) { prefs.putBool("pclkinv", inv); cfgPclkInv = inv; }
   prefs.putInt("count", count);
   prefs.putString("names", names.c_str());
   prefs.putString("links", links.c_str());
@@ -1007,6 +1112,10 @@ static void handleSave() {
   pickReset();
   schedOk[0] = schedOk[1] = false;
   sendPage(200, PAGE_SAVED);
+  if (invChanged) {  // 화면 신호 설정은 다시 켜야 적용됨
+    delay(800);
+    ESP.restart();
+  }
 }
 
 // ---------------- 앱 전환 ----------------
@@ -1119,6 +1228,7 @@ static void appLoop() {
     case APP_QR:
       if (tap) {
         if (qrBack == APP_NEWS) { app = APP_NEWS; lastInteract = millis(); drawNews(""); }
+        else if (qrBack == APP_ARTICLE) { app = APP_ARTICLE; lastInteract = millis(); drawArticle(); }
         else openApp(APP_LINKS);
       } else if (idle > 120000UL) goMeal();
       break;
@@ -1132,18 +1242,20 @@ static void appLoop() {
         for (int i = 0; i < ui::NEWS_PER_PAGE; i++) {
           int idx = newsPage * ui::NEWS_PER_PAGE + i;
           if (idx >= (int)newsItems.size() || !ui::hit(ui::newsRowRect(i), tx, ty)) continue;
-          ui::Link l;
-          l.name = newsItems[idx].title;
-          l.url = newsItems[idx].link;
-          sendOpenUrl(l.url);
-          qrBack = APP_NEWS;
-          app = APP_QR;
-          ui::renderQR(*frame, nowWday(), l);
-          presentAll();
+          openArticle(idx);
           return;
         }
       }
       if (idle > 180000UL) goMeal();
+      break;
+    }
+    case APP_ARTICLE: {
+      if (home) { openApp(APP_HOME); break; }
+      if (tap && ui::hit(ui::artBtn(0), tx, ty)) { app = APP_NEWS; drawNews(""); }
+      else if (tap && ui::hit(ui::artBtn(1), tx, ty)) { if (artPage > 0) { artPage--; drawArticle(); } }
+      else if (tap && ui::hit(ui::artBtn(2), tx, ty)) { if (artPage + 1 < (int)artPages.size()) { artPage++; drawArticle(); } }
+      else if (tap && ui::hit(ui::artBtn(3), tx, ty)) openNewsQR(artIdx, APP_ARTICLE);
+      else if (idle > 300000UL) goMeal();
       break;
     }
     case APP_SETTINGS:
@@ -1158,7 +1270,9 @@ static void appLoop() {
 // ---------------- setup / loop ----------------
 void setup() {
   Serial.begin(115200);
-  bool panelOk = board.begin();
+  prefs.begin("meal", false);
+  cfgPclkInv = prefs.getBool("pclkinv", false);
+  bool panelOk = board.begin(cfgPclkInv);
 
   frame = newSprite();
   base = newSprite();
@@ -1181,7 +1295,6 @@ void setup() {
   board.setBrightness(255);
 
   configTzTime("KST-9", "pool.ntp.org", "time.google.com", "kr.pool.ntp.org");
-  prefs.begin("meal", false);
   loadConfig();
   pickReset();
   server.on("/", HTTP_GET, handleRoot);

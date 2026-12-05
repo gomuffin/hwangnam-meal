@@ -9,7 +9,7 @@ class Board {
   const char* name() const { return "Hwangnam Meal Display 7"; }
   bool touchFound = false;
 
-  bool begin() {
+  bool begin(bool pclkInvert) {
     Wire.begin(8, 9, 400000);
     // CH422G: IO0~7을 출력 모드로
     Wire.beginTransmission(0x24);
@@ -39,8 +39,8 @@ class Board {
 
     //   기본 순서: B3 B4 B5 B6 B7 G2 G3 G4 | G5 G6 G7 R3 R4 R5 R6 R7  → 8개씩 맞바꿔 넘김
     static const int PINS[16] = {48, 47, 21, 1, 2, 42, 41, 40, 14, 38, 18, 17, 10, 39, 0, 45};
-    RgbTiming t = {16000000, 4, 8, 8, 4, 8, 8, true};
-    return panel_.begin(W, H, t, 46, 3, 5, 7, PINS);
+    RgbTiming t = {16000000, 4, 8, 8, 4, 8, 8, !pclkInvert};
+    return panel_.begin(W, H, t, 46, 3, 5, 7, PINS, 20);
   }
   void setBrightness(uint8_t v) { setExio(EX_BACKLIGHT, v > 0); }
   void pushFull(const uint16_t* buf) { panel_.pushFull(buf); }
