@@ -739,7 +739,7 @@ static void loadSched() {
   int i = schedTomorrow ? 1 : 0;
   if (cfgCal.length() == 0) { drawSched("달력이 아직 연결되지 않았어요\n설정 메뉴에서 달력 주소를 넣어 주세요"); return; }
   if (WiFi.status() != WL_CONNECTED) { drawSched("Wi-Fi에 연결되어 있지 않아요"); return; }
-  if (schedOk[i] && millis() - schedAt[i] < 5UL * 60000UL) { drawSched(""); return; }
+  if (schedOk[i] && millis() - schedAt[i] < 60000UL) { drawSched(""); return; }
   drawSched("일정을 불러오는 중이에요");
   std::vector<ui::Event> ev;
   String err;
@@ -894,7 +894,7 @@ static void openApp(App a) {
   switch (a) {
     case APP_HOME: drawHome(); break;
     case APP_TIMER: drawTimerFull(); break;
-    case APP_SCHED: schedTomorrow = false; loadSched(); break;
+    case APP_SCHED: schedTomorrow = false; schedOk[0] = schedOk[1] = false; loadSched(); break;  // 열 때마다 새로 받음
     case APP_PICK: drawPickFull(pickLast > 0); break;
     case APP_LINKS: ui::renderLinks(*frame, nowWday(), cfgLinks); presentAll(); break;
     case APP_SETTINGS:
