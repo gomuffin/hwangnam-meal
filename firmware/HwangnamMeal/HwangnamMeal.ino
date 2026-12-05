@@ -5,6 +5,7 @@
 
   - 웹 설치 사이트에서 USB로 설치하고 Wi-Fi를 넣으면 바로 동작합니다 (Improv Serial).
   - 좌우로 밀면 다음/이전 급식, 2초 길게 누르면 새로 고침.
+  - 화면을 톡 누르면 메뉴: 급식 · 오늘 일정(구글 달력) · 타이머 · 발표 뽑기 · 바로가기 · 설정
 */
 #include <Arduino.h>
 #include <WiFi.h>
@@ -14,7 +15,10 @@
 #include <ArduinoJson.h>
 #include <time.h>
 #include "board.h"
+#include <WebServer.h>
 #include "ui.h"
+#include "apps.h"
+#include "webpage.h"
 #include "improv.h"
 #if ARDUINO_USB_MODE && !ARDUINO_USB_CDC_ON_BOOT
 #include "HWCDC.h"
@@ -53,6 +57,42 @@ struct Page { PageType type; int meal; };
 std::vector<Meal> meals;
 std::vector<Page> pages;
 int curPage = 0, homePage = 0, builtDay = -1;
+
+// 메뉴에서 여는 앱
+enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS };
+App app = APP_MEAL;
+int homeMinute = -1, lastBright = -1;
+
+// 설정값 (기기에만 저장)
+String cfgCal;                       // 구글 달력 Apps Script 주소
+int cfgCount = 25;                   // 학생 수
+std::vector<std::string> cfgNames;   // 학생 이름 (선택)
+std::vector<ui::Link> cfgLinks;      // 바로가기
+
+// 타이머
+uint32_t tmTotal = 5UL * 60000UL, tmRemain = 5UL * 60000UL, tmEndAt = 0, tmLastDraw = 0;
+bool tmRunning = false, tmDone = false, tmBlink = false;
+int tmPreset = 5;
+
+// 일정
+std::vector<ui::Event> schedEv[2];
+uint32_t schedAt[2] = {0, 0};
+bool schedOk[2] = {false, false}, schedTomorrow = false;
+
+// 발표 뽑기
+std::vector<int> pickPool;
+int pickLast = 0;
+bool pickNoRepeat = true;
+
+// 바로가기 / 설정 웹페이지
+int linkSel = 0;
+WebServer server(80);
+String setPin;
+bool serverOn = false;
+
+static void openApp(App a);
+static void goMeal();
+static void leaveApps();
 
 enum AppState { ST_BOOT, ST_NEED_WIFI, ST_CONNECTING, ST_LOADING, ST_SHOW, ST_ERROR };
 AppState state = ST_BOOT;
@@ -133,6 +173,7 @@ static bool connectBlocking(const String& ssid, const String& pass, uint32_t tim
   return WiFi.status() == WL_CONNECTED;
 }
 static bool onImprovWifi(const String& ssid, const String& pass) {
+  leaveApps();
   statusWday = 1;
   showStatus(ui::ICON_SPINNER, "Wi-Fi 연결 중", std::string(ssid.c_str()));
   if (!connectBlocking(ssid, pass, 20000)) {
@@ -421,7 +462,10 @@ static void handleTouch() {
     }
     delay(8);
   }
-  if (!dragging) return;
+  if (!dragging) {
+    if (millis() - t0 < 700) openApp(APP_HOME);  // 톡 누르면 메뉴
+    return;
+  }
   int nb = dx < 0 ? curPage + 1 : curPage - 1;
   bool has = nb >= 0 && nb < (int)pages.size();
   int off = has ? dx : dx / 4;
@@ -492,9 +536,485 @@ static void updateClock() {
     presentRect(ui::CLOCK_X, ui::CLOCK_Y, ui::CLOCK_W, ui::CLOCK_H);
   }
   // 밤에는 화면을 어둡게
-  static int lastBright = -1;
   int b = (t.tm_hour >= 22 || t.tm_hour < 6) ? 40 : 255;
   if (b != lastBright) { lcd.setBrightness(b); lastBright = b; }
+}
+
+// ================================================================ 메뉴와 앱
+static int nowWday() {
+  int d = todayDays();
+  return d ? weekdayFromDays(d) : 1;
+}
+static std::string dayTitle(int offset) {
+  int d = todayDays();
+  if (!d) return std::string();
+  d += offset;
+  int y, m, dd;
+  civilFromDays(d, y, m, dd);
+  char b[48];
+  snprintf(b, sizeof b, "%d월 %d일 %s요일", m, dd, weekdayName(weekdayFromDays(d)));
+  return std::string(b);
+}
+
+// 손을 뗄 때까지 기다렸다가 '톡' 누른 위치를 돌려줌 (끌었으면 false)
+static bool waitTap(int& tx, int& ty) {
+  uint16_t x, y;
+  if (!lcd.getTouch(&x, &y)) return false;
+  int sx = x, sy = y, lx = x, ly = y, misses = 0;
+  while (misses <= 3) {
+    if (lcd.getTouch(&x, &y)) { misses = 0; lx = x; ly = y; }
+    else misses++;
+    pumpImprov();
+    delay(8);
+  }
+  lastInteract = millis();
+  if (abs(lx - sx) > 24 || abs(ly - sy) > 24) return false;
+  tx = sx;
+  ty = sy;
+  return true;
+}
+
+// ---------------- 설정값 ----------------
+static void pickReset() {
+  int total = cfgNames.empty() ? cfgCount : (int)cfgNames.size();
+  pickPool.clear();
+  for (int i = 1; i <= total; i++) pickPool.push_back(i);
+  pickLast = 0;
+}
+static void loadConfig() {
+  cfgCal = prefs.getString("cal", "");
+  cfgCount = prefs.getInt("count", 25);
+  if (cfgCount < 1) cfgCount = 1;
+  if (cfgCount > 60) cfgCount = 60;
+  cfgNames.clear();
+  cfgLinks.clear();
+  std::string names = prefs.getString("names", "").c_str();
+  size_t a = 0;
+  while (a < names.size() && cfgNames.size() < 60) {
+    size_t b = names.find('\n', a);
+    if (b == std::string::npos) b = names.size();
+    std::string line = trim(names.substr(a, b - a));
+    if (!line.empty()) cfgNames.push_back(line);
+    a = b + 1;
+  }
+  if (!prefs.isKey("links")) {
+    ui::Link l;
+    l.name = "급식 설치 사이트";
+    l.url = "https://gomuffin.github.io/hwangnam-meal/";
+    cfgLinks.push_back(l);
+  } else {
+    std::string links = prefs.getString("links", "").c_str();
+    a = 0;
+    while (a < links.size() && cfgLinks.size() < 6) {
+      size_t b = links.find('\n', a);
+      if (b == std::string::npos) b = links.size();
+      std::string line = links.substr(a, b - a);
+      size_t t = line.find('\t');
+      if (t != std::string::npos) {
+        ui::Link l;
+        l.name = line.substr(0, t);
+        l.url = line.substr(t + 1);
+        if (!l.url.empty()) cfgLinks.push_back(l);
+      }
+      a = b + 1;
+    }
+  }
+}
+
+// ---------------- 메뉴 ----------------
+static void drawHome() {
+  struct tm t;
+  bool ok = localNow(t);
+  ui::renderHome(*frame, nowWday(), dayTitle(0), ok ? t.tm_hour : -1, ok ? t.tm_min : 0);
+  presentAll();
+  homeMinute = ok ? t.tm_min : -1;
+}
+
+// ---------------- 타이머 ----------------
+static uint32_t timerRemain() {
+  if (!tmRunning) return tmRemain;
+  int32_t r = (int32_t)(tmEndAt - millis());
+  return r > 0 ? (uint32_t)r : 0;
+}
+static void drawTimerFull() {
+  int wd = nowWday();
+  ui::renderTimer(*base, wd, tmRunning, tmDone, tmPreset);
+  copyAll(frame, base);
+  ui::drawTimerDynamic(*frame, wd, timerRemain(), tmTotal, tmRunning, tmDone, false);
+  presentAll();
+  tmLastDraw = millis();
+}
+static void drawTimerTick(bool blink) {
+  const ui::Btn a = ui::TM_AREA;
+  copyRect(frame, base, a.x, a.y, a.w, a.h);
+  ui::drawTimerDynamic(*frame, nowWday(), timerRemain(), tmTotal, tmRunning, tmDone, blink);
+  presentRect(a.x, a.y, a.w, a.h);
+  tmLastDraw = millis();
+}
+static void timerSetRemain(uint32_t r) {
+  tmRemain = r;
+  if (r > tmTotal) tmTotal = r;
+  if (tmRunning) tmEndAt = millis() + r;
+  tmPreset = 0;
+}
+static void timerLoop(bool tap, int tx, int ty, bool home) {
+  if (tmRunning && timerRemain() == 0) {
+    tmRunning = false;
+    tmDone = true;
+    tmRemain = 0;
+    tmBlink = false;
+    drawTimerFull();
+  }
+  if (tmDone) {  // 끝: 화면이 깜빡임. 아무 곳이나 누르면 멈춤
+    if (tap) {
+      tmDone = false;
+      tmRemain = tmTotal;
+      lcd.setBrightness(255);
+      lastBright = -1;
+      if (home) openApp(APP_HOME);
+      else drawTimerFull();
+      return;
+    }
+    bool blink = ((millis() / 400) % 2) == 0;
+    if (blink != tmBlink) {
+      tmBlink = blink;
+      lcd.setBrightness(blink ? 255 : 100);
+      drawTimerTick(blink);
+    }
+    return;
+  }
+  if (tap) {
+    if (home) { openApp(APP_HOME); return; }
+    for (int i = 0; i < 4; i++) {
+      const ui::Btn b = ui::TM_PRESET[i];
+      if (ui::hit(b, tx, ty)) {
+        tmPreset = ui::TM_PRESET_MIN[i];
+        tmTotal = tmRemain = (uint32_t)tmPreset * 60000UL;
+        tmRunning = false;
+      }
+    }
+    const ui::Btn bs = ui::TM_START, bm = ui::TM_MINUS, bp = ui::TM_PLUS, br = ui::TM_RESET;
+    if (ui::hit(bs, tx, ty)) {
+      if (tmRunning) { tmRemain = timerRemain(); tmRunning = false; }
+      else if (tmRemain > 0) { tmEndAt = millis() + tmRemain; tmRunning = true; }
+    } else if (ui::hit(bm, tx, ty)) {
+      uint32_t r = timerRemain();
+      if (r > 60000UL) timerSetRemain(r - 60000UL);
+    } else if (ui::hit(bp, tx, ty)) {
+      uint32_t r = timerRemain() + 60000UL;
+      if (r > 99UL * 60000UL) r = 99UL * 60000UL;
+      timerSetRemain(r);
+    } else if (ui::hit(br, tx, ty)) {
+      tmRunning = false;
+      if (tmPreset > 0) tmTotal = (uint32_t)tmPreset * 60000UL;
+      tmRemain = tmTotal;
+    }
+    drawTimerFull();
+    return;
+  }
+  if (tmRunning && millis() - tmLastDraw >= 250) drawTimerTick(false);
+}
+
+// ---------------- 오늘 일정 (구글 달력) ----------------
+static bool fetchSchedule(int offset, std::vector<ui::Event>& out, String& err) {
+  std::string u = cfgCal.c_str();
+  u += (u.find('?') == std::string::npos) ? "?" : "&";
+  u += offset ? "d=1" : "d=0";
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setTimeout(15000);
+  http.setConnectTimeout(10000);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);  // Apps Script는 다른 주소로 넘겨 줌
+  if (!http.begin(client, String(u.c_str()))) { err = "달력 주소를 확인해 주세요"; return false; }
+  int code = http.GET();
+  if (code != 200) { err = "서버 응답 " + String(code); http.end(); return false; }
+  String body = http.getString();
+  http.end();
+  JsonDocument doc;
+  if (deserializeJson(doc, body)) { err = "달력 주소가 맞는지 확인해 주세요"; return false; }
+  JsonArray arr = doc["events"];
+  if (arr.isNull()) { err = "달력 주소가 맞는지 확인해 주세요"; return false; }
+  out.clear();
+  for (JsonObject o : arr) {
+    ui::Event e;
+    e.start = std::string(o["s"] | "");
+    e.end = std::string(o["e"] | "");
+    e.title = std::string(o["t"] | "");
+    e.allDay = o["a"] | false;
+    if (!e.title.empty()) out.push_back(e);
+    if (out.size() >= 20) break;
+  }
+  return true;
+}
+static void drawSched(const std::string& msg) {
+  struct tm t;
+  int nowMin = localNow(t) ? t.tm_hour * 60 + t.tm_min : -1;
+  int i = schedTomorrow ? 1 : 0;
+  ui::renderSchedule(*frame, nowWday(), schedTomorrow, dayTitle(i), schedEv[i], msg, nowMin);
+  presentAll();
+}
+static void loadSched() {
+  int i = schedTomorrow ? 1 : 0;
+  if (cfgCal.length() == 0) { drawSched("달력이 아직 연결되지 않았어요\n설정 메뉴에서 달력 주소를 넣어 주세요"); return; }
+  if (WiFi.status() != WL_CONNECTED) { drawSched("Wi-Fi에 연결되어 있지 않아요"); return; }
+  if (schedOk[i] && millis() - schedAt[i] < 5UL * 60000UL) { drawSched(""); return; }
+  drawSched("일정을 불러오는 중이에요");
+  std::vector<ui::Event> ev;
+  String err;
+  if (fetchSchedule(i, ev, err)) {
+    schedEv[i] = ev;
+    schedOk[i] = true;
+    schedAt[i] = millis();
+    drawSched("");
+  } else {
+    schedOk[i] = false;
+    drawSched(std::string("일정을 불러오지 못했어요\n") + err.c_str());
+  }
+  lastInteract = millis();
+}
+
+// ---------------- 발표 뽑기 ----------------
+static int pickTotal() { return cfgNames.empty() ? cfgCount : (int)cfgNames.size(); }
+static std::string pickName(int n) {
+  if (n >= 1 && n <= (int)cfgNames.size()) return cfgNames[n - 1];
+  return std::string();
+}
+static void drawPickFull(bool final) {
+  int wd = nowWday();
+  ui::renderPicker(*base, wd, (int)pickPool.size(), pickTotal(), pickNoRepeat);
+  copyAll(frame, base);
+  ui::drawPickResult(*frame, wd, pickLast, pickName(pickLast), final, pickNoRepeat && pickPool.empty());
+  presentAll();
+}
+static void pickRun() {
+  int total = pickTotal(), result = 0, wd = nowWday();
+  if (pickNoRepeat) {
+    if (pickPool.empty()) { pickLast = 0; drawPickFull(false); return; }
+    int idx = (int)random((long)pickPool.size());
+    result = pickPool[idx];
+    pickPool.erase(pickPool.begin() + idx);
+  } else {
+    result = 1 + (int)random((long)total);
+  }
+  ui::renderPicker(*base, wd, (int)pickPool.size(), total, pickNoRepeat);
+  copyAll(frame, base);
+  presentAll();
+  const ui::Btn a = ui::PK_INNER;
+  for (int i = 0; i < 16; i++) {  // 점점 느려지는 룰렛
+    int cand = 1 + (int)random((long)total);
+    copyRect(frame, base, a.x, a.y, a.w, a.h);
+    ui::drawPickResult(*frame, wd, cand, pickName(cand), false, false);
+    presentRect(a.x, a.y, a.w, a.h);
+    delay(30 + i * i);
+    pumpImprov();
+  }
+  pickLast = result;
+  copyRect(frame, base, a.x, a.y, a.w, a.h);
+  ui::drawPickResult(*frame, wd, result, pickName(result), true, false);
+  presentRect(a.x, a.y, a.w, a.h);
+  lastInteract = millis();
+}
+
+// ---------------- 바로가기 ----------------
+// USB로 연결된 PC의 "PC 연결" 페이지가 이 줄을 읽고 사이트를 엽니다.
+static void sendOpenUrl(const std::string& url) {
+  Serial.print("\n@OPEN ");
+  Serial.println(url.c_str());
+#ifdef HAS_USB_SERIAL
+  USBSerial.print("\n@OPEN ");
+  USBSerial.println(url.c_str());
+#endif
+}
+
+// ---------------- 설정 웹페이지 ----------------
+static void drawSettings() {
+  bool on = WiFi.status() == WL_CONNECTED;
+  std::string addr;
+  if (on) addr = std::string("http://") + WiFi.localIP().toString().c_str();
+  ui::renderSettings(*frame, nowWday(), on, std::string(wifiSsid.c_str()), addr, std::string(setPin.c_str()), FW_VERSION);
+  presentAll();
+}
+static void sendPage(int code, const char* body) {
+  String page = PAGE_HEAD;
+  page += body;
+  page += PAGE_TAIL;
+  server.send(code, "text/html; charset=utf-8", page);
+}
+static void handleRoot() {
+  lastInteract = millis();
+  if (!server.hasArg("pin")) { sendPage(200, PAGE_PIN); return; }
+  if (server.arg("pin") != setPin) { sendPage(403, PAGE_BAD); return; }
+  JsonDocument doc;
+  doc["pin"] = setPin;
+  doc["cal"] = cfgCal;
+  doc["count"] = cfgCount;
+  std::string names;
+  for (size_t i = 0; i < cfgNames.size(); i++) { names += cfgNames[i]; names += "\n"; }
+  doc["names"] = names;
+  JsonArray arr = doc["links"].to<JsonArray>();
+  for (size_t i = 0; i < cfgLinks.size(); i++) {
+    JsonObject o = arr.add<JsonObject>();
+    o["n"] = cfgLinks[i].name;
+    o["u"] = cfgLinks[i].url;
+  }
+  std::string json;
+  serializeJson(doc, json);
+  replaceAll(json, "<", "\\u003c");
+  std::string form = PAGE_FORM;
+  replaceAll(form, "/*CFG*/", json);
+  sendPage(200, form.c_str());
+}
+static void handleSave() {
+  lastInteract = millis();
+  if (server.arg("pin") != setPin) { sendPage(403, PAGE_BAD); return; }
+  std::string cal = trim(std::string(server.arg("cal").c_str()));
+  int count = atoi(server.arg("count").c_str());
+  if (count < 1) count = 25;
+  if (count > 60) count = 60;
+  std::string names = server.arg("names").c_str();
+  replaceAll(names, "\r", "");
+  if (names.size() > 3000) {
+    names.resize(3000);
+    size_t cut = names.rfind('\n');
+    if (cut != std::string::npos) names.resize(cut);
+  }
+  std::string links;
+  for (int i = 0; i < 6; i++) {
+    char kn[8], ku[8];
+    snprintf(kn, sizeof kn, "ln%d", i);
+    snprintf(ku, sizeof ku, "lu%d", i);
+    std::string n = trim(std::string(server.arg(kn).c_str()));
+    std::string u = trim(std::string(server.arg(ku).c_str()));
+    if (u.empty()) continue;
+    if (u.compare(0, 7, "http://") != 0 && u.compare(0, 8, "https://") != 0) u = "https://" + u;
+    if (n.empty()) n = ui::domainOf(u);
+    replaceAll(n, "\t", " ");
+    replaceAll(n, "\n", " ");
+    replaceAll(u, "\t", "");
+    replaceAll(u, "\n", "");
+    links += n + "\t" + u + "\n";
+  }
+  prefs.putString("cal", cal.c_str());
+  prefs.putInt("count", count);
+  prefs.putString("names", names.c_str());
+  prefs.putString("links", links.c_str());
+  loadConfig();
+  pickReset();
+  schedOk[0] = schedOk[1] = false;
+  sendPage(200, PAGE_SAVED);
+}
+
+// ---------------- 앱 전환 ----------------
+static void leaveApps() {
+  if (serverOn) { server.stop(); serverOn = false; }
+  app = APP_MEAL;
+}
+static void openApp(App a) {
+  if (a != APP_SETTINGS && serverOn) { server.stop(); serverOn = false; }
+  app = a;
+  lastInteract = millis();
+  switch (a) {
+    case APP_HOME: drawHome(); break;
+    case APP_TIMER: drawTimerFull(); break;
+    case APP_SCHED: schedTomorrow = false; loadSched(); break;
+    case APP_PICK: drawPickFull(pickLast > 0); break;
+    case APP_LINKS: ui::renderLinks(*frame, nowWday(), cfgLinks); presentAll(); break;
+    case APP_SETTINGS:
+      setPin = String(1000 + (int)random(9000L));
+      if (WiFi.status() == WL_CONNECTED) { server.begin(); serverOn = true; }
+      drawSettings();
+      break;
+    default: break;
+  }
+}
+static void goMeal() {
+  leaveApps();
+  if (state == ST_SHOW && !pages.empty()) {
+    curPage = homePage;
+    showPages(false);
+  } else if (wifiSsid.length() == 0) {
+    showStatus(ui::ICON_WIFI, "Wi-Fi 설정이 필요해요", "USB를 연결한 채로 설치 사이트에서\n[Wi-Fi 연결]을 눌러 주세요");
+    setState(ST_NEED_WIFI);
+  } else if (WiFi.status() == WL_CONNECTED) {
+    statusWday = nowWday();
+    showStatus(ui::ICON_SPINNER, "급식 정보 불러오는 중", "NEIS 교육정보 개방 포털");
+    setState(ST_LOADING);
+  } else {
+    startConnect();
+  }
+}
+static void appLoop() {
+  int tx = 0, ty = 0;
+  bool tap = waitTap(tx, ty);
+  const ui::Btn hb = ui::HOME_BTN;
+  bool home = tap && ui::hit(hb, tx, ty);
+  uint32_t idle = millis() - lastInteract;
+  switch (app) {
+    case APP_HOME: {
+      if (tap) {
+        for (int i = 0; i < 6; i++) {
+          if (!ui::hit(ui::tileRect(i), tx, ty)) continue;
+          if (i == 0) goMeal();
+          else if (i == 1) openApp(APP_SCHED);
+          else if (i == 2) openApp(APP_TIMER);
+          else if (i == 3) openApp(APP_PICK);
+          else if (i == 4) openApp(APP_LINKS);
+          else openApp(APP_SETTINGS);
+          return;
+        }
+      }
+      struct tm t;
+      if (localNow(t) && t.tm_min != homeMinute) drawHome();
+      if (idle > 90000UL) goMeal();
+      break;
+    }
+    case APP_TIMER:
+      timerLoop(tap, tx, ty, home);
+      if (app == APP_TIMER && !tmRunning && !tmDone && millis() - lastInteract > 120000UL) goMeal();
+      break;
+    case APP_SCHED: {
+      const ui::Btn b = ui::SC_TOGGLE;
+      if (home) openApp(APP_HOME);
+      else if (tap && ui::hit(b, tx, ty)) { schedTomorrow = !schedTomorrow; loadSched(); }
+      else if (idle > 90000UL) goMeal();
+      break;
+    }
+    case APP_PICK: {
+      const ui::Btn bg = ui::PK_GO, br = ui::PK_RESET, bm = ui::PK_MODE;
+      if (home) openApp(APP_HOME);
+      else if (tap && ui::hit(bg, tx, ty)) pickRun();
+      else if (tap && ui::hit(br, tx, ty)) { pickReset(); drawPickFull(false); }
+      else if (tap && ui::hit(bm, tx, ty)) { pickNoRepeat = !pickNoRepeat; pickReset(); drawPickFull(false); }
+      else if (idle > 180000UL) goMeal();
+      break;
+    }
+    case APP_LINKS:
+      if (home) { openApp(APP_HOME); break; }
+      if (tap) {
+        for (int i = 0; i < (int)cfgLinks.size() && i < 6; i++) {
+          if (!ui::hit(ui::linkRect(i), tx, ty)) continue;
+          linkSel = i;
+          sendOpenUrl(cfgLinks[i].url);
+          app = APP_QR;
+          ui::renderQR(*frame, nowWday(), cfgLinks[i]);
+          presentAll();
+          return;
+        }
+      }
+      if (idle > 90000UL) goMeal();
+      break;
+    case APP_QR:
+      if (tap) openApp(APP_LINKS);
+      else if (idle > 120000UL) goMeal();
+      break;
+    case APP_SETTINGS:
+      if (serverOn) server.handleClient();
+      if (home) openApp(APP_HOME);
+      else if (idle > 600000UL) goMeal();
+      break;
+    default: break;
+  }
 }
 
 // ---------------- setup / loop ----------------
@@ -538,6 +1058,10 @@ void setup() {
 
   configTzTime("KST-9", "pool.ntp.org", "time.google.com", "kr.pool.ntp.org");
   prefs.begin("meal", false);
+  loadConfig();
+  pickReset();
+  server.on("/", HTTP_GET, handleRoot);
+  server.on("/save", HTTP_POST, handleSave);
   wifiSsid = prefs.getString("ssid", FALLBACK_SSID);
   wifiPass = prefs.getString("pass", FALLBACK_PASS);
   WiFi.mode(WIFI_STA);
@@ -556,10 +1080,21 @@ void setup() {
 
 void loop() {
   pumpImprov();
+  // 타이머가 다른 화면에서 끝나면 타이머 화면으로 돌아와 알림
+  if (tmRunning && timerRemain() == 0 && app != APP_TIMER) openApp(APP_TIMER);
+  if (app != APP_MEAL) {
+    appLoop();
+    delay(5);
+    return;
+  }
   switch (state) {
     case ST_BOOT:
-    case ST_NEED_WIFI:
       break;
+    case ST_NEED_WIFI: {  // Wi-Fi 없이도 메뉴(타이머·뽑기)는 쓸 수 있음
+      int tx, ty;
+      if (waitTap(tx, ty)) openApp(APP_HOME);
+      break;
+    }
     case ST_CONNECTING:
       animateSpinner();
       if (WiFi.status() == WL_CONNECTED) {
@@ -580,12 +1115,15 @@ void loop() {
       refreshNow(true);
       break;
     }
-    case ST_ERROR:
+    case ST_ERROR: {
+      int tx, ty;
+      if (waitTap(tx, ty)) { openApp(APP_HOME); break; }
       if (millis() - stateSince > 30000) {
         if (WiFi.status() == WL_CONNECTED) setState(ST_LOADING);
         else startConnect();
       }
       break;
+    }
     case ST_SHOW:
       handleTouch();
       updateClock();

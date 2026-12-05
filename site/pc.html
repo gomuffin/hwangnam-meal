@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PC 연결 · 황남초 급식 디스플레이</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css">
+<style>
+  :root{--bg:#0b0718;--sub:rgba(255,255,255,.68);--line:rgba(255,255,255,.12);--pink:#ff8fa3;--gold:#ffd39a;--mint:#4be8b6}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:radial-gradient(60vmax 60vmax at 80% 0%,#4b1e83 0%,transparent 60%),radial-gradient(50vmax 50vmax at 0% 100%,#7a2048 0%,transparent 60%),var(--bg);
+    color:#fff;font-family:Pretendard,system-ui,sans-serif;line-height:1.6}
+  .wrap{max-width:720px;margin:0 auto;padding:44px 22px 80px}
+  a{color:var(--gold)}
+  h1{font-size:34px;margin:10px 0 8px;letter-spacing:-.02em}
+  p.lead{color:var(--sub);font-size:17px;margin:0 0 26px}
+  .card{padding:24px;border-radius:22px;background:rgba(255,255,255,.06);border:1px solid var(--line);margin-bottom:16px}
+  .status{display:flex;align-items:center;gap:12px;font-size:19px;font-weight:700}
+  .dot{width:14px;height:14px;border-radius:50%;background:#777;flex:none}
+  .dot.on{background:var(--mint);box-shadow:0 0 14px var(--mint)}
+  .dot.wait{background:var(--gold);box-shadow:0 0 14px var(--gold)}
+  .hint{color:var(--sub);font-size:14.5px;margin:10px 0 0}
+  button{all:unset;cursor:pointer;display:inline-block;margin-top:18px;padding:14px 24px;border-radius:14px;font-weight:800;font-size:17px;color:#1e0f2e;background:linear-gradient(135deg,#ffd39a,#ff8fa3 70%)}
+  button.ghost{background:rgba(255,255,255,.1);color:#fff;font-weight:600;font-size:15px;padding:10px 16px;margin-left:8px}
+  .warn{display:none;padding:16px 18px;border-radius:14px;background:rgba(255,107,107,.14);border:1px solid rgba(255,107,107,.4);color:#ffd9d9;margin-bottom:16px}
+  ol{margin:8px 0 0;padding-left:20px;color:var(--sub);font-size:15px}
+  ul.log{list-style:none;margin:10px 0 0;padding:0;font-size:14.5px}
+  ul.log li{padding:8px 0;border-top:1px solid var(--line);display:flex;gap:12px}
+  ul.log time{color:var(--sub);flex:none}
+  ul.log a{word-break:break-all}
+  h2{font-size:17px;margin:0 0 4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a href="./">← 설치 페이지</a>
+  <h1>PC 연결</h1>
+  <p class="lead">이 페이지를 열어 두면, 디스플레이의 <b>바로가기</b> 버튼을 누를 때 이 PC에서 사이트가 새 탭으로 열립니다.</p>
+
+  <div class="warn" id="unsupported">이 브라우저는 USB 연결을 지원하지 않아요. PC의 <b>크롬(Chrome)</b> 또는 <b>엣지(Edge)</b>로 열어 주세요.</div>
+  <div class="warn" id="blocked"><b>팝업이 차단되어 사이트를 열지 못했어요.</b><br>주소창 오른쪽의 팝업 차단 아이콘을 눌러 <b>“항상 허용”</b>을 선택해 주세요. 방금 요청한 주소: <a id="blockedLink" target="_blank" rel="noopener"></a></div>
+
+  <div class="card">
+    <div class="status"><span class="dot" id="dot"></span><span id="state">연결되지 않음</span></div>
+    <p class="hint" id="hint">디스플레이를 USB로 연결한 뒤 아래 버튼을 눌러 포트를 선택하세요. 한 번 선택하면 다음부터는 자동으로 연결됩니다.</p>
+    <button id="connect">디스플레이 연결</button><button class="ghost" id="test">열기 테스트</button>
+  </div>
+
+  <div class="card">
+    <h2>처음 한 번만</h2>
+    <ol>
+      <li><b>디스플레이 연결</b>을 누르고 목록에서 디스플레이 포트(USB Serial, CH340 등)를 선택합니다.</li>
+      <li><b>열기 테스트</b>를 눌러 새 탭이 열리는지 확인합니다. 차단되면 주소창의 팝업 아이콘에서 “항상 허용”을 선택합니다.</li>
+      <li>이 탭을 고정(탭 우클릭 → 고정)해 두거나, 브라우저 시작 페이지로 지정하면 편합니다.</li>
+    </ol>
+    <p class="hint">펌웨어를 다시 설치할 때는 이 탭을 잠시 닫아 주세요. 두 페이지가 같은 USB 포트를 동시에 쓸 수 없습니다.</p>
+  </div>
+
+  <div class="card">
+    <h2>열린 기록</h2>
+    <ul class="log" id="log"><li style="color:var(--sub)">아직 없어요</li></ul>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let port = null, reader = null, keepReading = false, retryTimer = null;
+
+function setState(kind, text, hint) {
+  $('dot').className = 'dot' + (kind ? ' ' + kind : '');
+  $('state').textContent = text;
+  if (hint) $('hint').textContent = hint;
+}
+function addLog(url, ok) {
+  const li = document.createElement('li');
+  const t = document.createElement('time');
+  t.textContent = new Date().toLocaleTimeString('ko-KR', {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+  const a = document.createElement('a');
+  a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = url + (ok ? '' : '  (차단됨 — 눌러서 열기)');
+  li.append(t, a);
+  const log = $('log');
+  if (log.firstElementChild && !log.firstElementChild.querySelector('a')) log.innerHTML = '';
+  log.prepend(li);
+  while (log.children.length > 20) log.lastElementChild.remove();
+}
+function openUrl(raw) {
+  let url;
+  try { url = new URL(raw.trim()); } catch (e) { return; }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;   // 웹 주소만 허용
+  const w = window.open(url.href, '_blank');
+  const opened = !!w;
+  if (w) { try { w.opener = null; } catch (e) {} }
+  $('blocked').style.display = opened ? 'none' : 'block';
+  if (!opened) { $('blockedLink').href = url.href; $('blockedLink').textContent = url.href; }
+  addLog(url.href, opened);
+}
+
+async function readLoop() {
+  const decoder = new TextDecoder('utf-8', {fatal: false});
+  let buf = '';
+  keepReading = true;
+  while (port && port.readable && keepReading) {
+    reader = port.readable.getReader();
+    try {
+      for (;;) {
+        const {value, done} = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, {stream: true});
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i).replace(/\r$/, '');
+          buf = buf.slice(i + 1);
+          const at = line.indexOf('@OPEN ');
+          if (at >= 0) openUrl(line.slice(at + 6));
+        }
+        if (buf.length > 4096) buf = buf.slice(-1024);
+      }
+    } catch (e) {
+      // 케이블이 빠지면 여기로 옴
+    } finally {
+      try { reader.releaseLock(); } catch (e) {}
+    }
+  }
+}
+
+async function openPort(p) {
+  try {
+    await p.open({baudRate: 115200});
+    try { await p.setSignals({dataTerminalReady: false, requestToSend: false}); } catch (e) {}
+    port = p;
+    setState('on', '디스플레이와 연결됨', '이 탭을 열어 두세요. 디스플레이에서 바로가기를 누르면 여기서 사이트가 열립니다.');
+    await readLoop();
+  } catch (e) {
+    setState('', '연결하지 못했어요', '다른 프로그램이나 설치 페이지가 포트를 쓰고 있는지 확인한 뒤 다시 눌러 주세요. (' + e.message + ')');
+    port = null;
+    return;
+  }
+  try { await p.close(); } catch (e) {}
+  port = null;
+  setState('wait', '연결이 끊겼어요 · 다시 찾는 중', 'USB 케이블을 확인해 주세요. 다시 꽂으면 자동으로 연결됩니다.');
+  scheduleRetry();
+}
+function scheduleRetry() {
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(autoConnect, 3000);
+}
+async function autoConnect() {
+  if (port) return;
+  const ports = await navigator.serial.getPorts();
+  if (ports.length) openPort(ports[0]);
+}
+
+if (!('serial' in navigator)) {
+  $('unsupported').style.display = 'block';
+  $('connect').style.display = 'none';
+} else {
+  $('connect').onclick = async () => {
+    if (port) return;
+    try { openPort(await navigator.serial.requestPort()); } catch (e) {}
+  };
+  navigator.serial.addEventListener('connect', autoConnect);
+  autoConnect();
+}
+$('test').onclick = () => openUrl(new URL('./', location.href).href);
+</script>
+</body>
+</html>

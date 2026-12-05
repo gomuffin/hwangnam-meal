@@ -201,6 +201,7 @@ inline void arcAA(Spr& s, int cx, int cy, float radius, float thick, float start
       if (xx < 0 || xx >= W) continue;
       float dx = xx + 0.5f - (cx + 0.5f), dy = yy + 0.5f - (cy + 0.5f);
       float d = sqrtf(dx * dx + dy * dy);
+      if (fabsf(d - radius) > hw + 1.5f) continue;  // 고리 밖은 건너뜀
       float rc = clampf(hw + 0.5f - fabsf(d - radius), 0, 1);
       float ang = atan2f(dx, -dy);
       if (ang < 0) ang += TAU;

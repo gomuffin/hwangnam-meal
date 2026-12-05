@@ -31,7 +31,7 @@ EXTRA = list("·…•※★☆♡♥~℃°×÷→←↑↓「」『』《》〈
 def scan_ui_chars(sketch_dir):
     chars = set()
     for path in glob.glob(os.path.join(sketch_dir, "*.ino")) + glob.glob(os.path.join(sketch_dir, "*.h")):
-        if os.path.basename(path) == "fonts_gen.h":
+        if os.path.basename(path) in ("fonts_gen.h", "webpage.h"):
             continue
         with open(path, encoding="utf-8") as f:
             for ch in f.read():

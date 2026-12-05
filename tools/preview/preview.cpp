@@ -3,7 +3,7 @@
 #include <LovyanGFX.hpp>
 #include <cstdio>
 #include <string>
-#include "../../firmware/HwangnamMeal/ui.h"
+#include "../../firmware/HwangnamMeal/apps.h"
 
 static void dump(LGFX_Sprite& s, const std::string& path) {
   FILE* f = fopen(path.c_str(), "wb");
@@ -65,6 +65,34 @@ int main(int argc, char** argv) {
   ui::renderStatus(s, 4, ui::ICON_SPINNER, "급식 정보 불러오는 중", "NEIS 교육정보 개방 포털");
   ui::drawSpinner(s, ui::themeFor(4), 0.1f);
   dump(s, out + "/loading.rgb");
+
+  // ---- 메뉴와 앱 화면
+  ui::renderHome(s, 1, "12월 7일 월요일", 11, 52); dump(s, out + "/home.rgb");
+  ui::renderTimer(s, 1, true, false, 5);
+  ui::drawTimerDynamic(s, 1, 187000, 300000, true, false, false); dump(s, out + "/timer.rgb");
+  ui::renderTimer(s, 1, false, true, 5);
+  ui::drawTimerDynamic(s, 1, 0, 300000, false, true, true); dump(s, out + "/timer_done.rgb");
+  std::vector<ui::Event> ev;
+  auto E = [&](const char* a, const char* b, const char* t, bool all) { ui::Event e; e.start = a; e.end = b; e.title = t; e.allDay = all; ev.push_back(e); };
+  E("", "", "과학실 안전 점검 주간", true);
+  E("08:40", "09:00", "교직원 회의", false);
+  E("10:40", "12:10", "5학년 과학 - 태양계와 별", false);
+  E("13:10", "14:40", "6학년 실과 - 로봇 만들기", false);
+  E("15:00", "16:00", "STEAM 동아리", false);
+  E("16:30", "17:00", "학부모 상담", false);
+  ui::renderSchedule(s, 1, false, "12월 7일 월요일", ev, "", 11 * 60 + 52); dump(s, out + "/schedule.rgb");
+  ui::renderSchedule(s, 1, false, "12월 7일 월요일", {}, "달력이 아직 연결되지 않았어요\n설정 메뉴에서 달력 주소를 넣어 주세요", -1); dump(s, out + "/schedule_none.rgb");
+  ui::renderPicker(s, 1, 17, 25, true);
+  ui::drawPickResult(s, 1, 14, "", true, false); dump(s, out + "/picker.rgb");
+  ui::renderPicker(s, 1, 17, 25, true);
+  ui::drawPickResult(s, 1, 7, "김하늘", true, false); dump(s, out + "/picker_name.rgb");
+  ui::renderPicker(s, 1, 25, 25, true);
+  ui::drawPickResult(s, 1, 0, "", false, false); dump(s, out + "/picker_idle.rgb");
+  std::vector<ui::Link> links = {{"급식 설치 사이트", "https://gomuffin.github.io/hwangnam-meal/"}, {"학급 누리집", "https://www.example.com/class"},
+                                 {"과학 영상", "https://www.youtube.com/watch?v=example"}, {"과제 제출", "https://forms.example.com/abc"}};
+  ui::renderLinks(s, 1, links); dump(s, out + "/links.rgb");
+  ui::renderQR(s, 1, links[0]); dump(s, out + "/qr.rgb");
+  ui::renderSettings(s, 1, true, "Hwangnam_2G", "http://192.168.0.37", "4821", "1.0.3"); dump(s, out + "/settings.rgb");
 
   // 등장 애니메이션 프레임 (펌웨어 playIntro와 동일 로직)
   c.index = 0;

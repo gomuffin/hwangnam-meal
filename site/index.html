@@ -80,7 +80,8 @@
       <p class="lead">ESP32-S3 4인치 터치 디스플레이를 USB로 꽂고 버튼 한 번이면 끝. 프로그램 설치 없이 브라우저에서 바로 펌웨어를 굽고 Wi-Fi까지 연결합니다.</p>
       <div class="chips">
         <span class="chip">🍚 NEIS 실시간 급식</span><span class="chip">🔥 칼로리·영양 정보</span>
-        <span class="chip">👆 밀어서 다음 급식</span><span class="chip">🌙 밤에는 자동 밝기 낮춤</span>
+        <span class="chip">👆 밀어서 다음 급식</span><span class="chip">📅 구글 달력 오늘 일정</span>
+        <span class="chip">⏱️ 타이머</span><span class="chip">🎲 발표 뽑기</span><span class="chip">🔗 PC 바로가기</span>
       </div>
       <div class="install">
         <h2>USB로 바로 설치</h2>
@@ -91,6 +92,7 @@
           <span class="warn" slot="not-allowed">보안 연결(https)에서만 설치할 수 있어요.</span>
         </esp-web-install-button>
         <div class="meta" id="ver">펌웨어 정보를 불러오는 중…</div>
+        <div class="meta">설치 후 바로가기 기능을 쓰려면 → <a href="pc.html" style="color:#ffd39a;font-weight:700">PC 연결 페이지 열기</a></div>
       </div>
     </div>
     <div class="device"><div class="glowring"></div><div class="bezel"><img src="img/intro.gif" alt="급식 화면 미리보기"></div></div>
@@ -111,6 +113,12 @@
     <h2 class="title">화면 미리보기</h2>
     <p class="desc">요일마다 색이 바뀌고, 음식 종류에 맞는 아이콘이 자동으로 붙어요. (예시 화면)</p>
     <div class="gallery">
+      <figure class="shot"><img src="img/home.png" alt=""><figcaption>화면을 톡 누르면 나오는 메뉴</figcaption></figure>
+      <figure class="shot"><img src="img/schedule.png" alt=""><figcaption>구글 달력 오늘·내일 일정</figcaption></figure>
+      <figure class="shot"><img src="img/timer.png" alt=""><figcaption>타이머 (끝나면 화면이 깜빡여요)</figcaption></figure>
+      <figure class="shot"><img src="img/picker.png" alt=""><figcaption>발표 뽑기 (번호 또는 이름)</figcaption></figure>
+      <figure class="shot"><img src="img/links.png" alt=""><figcaption>바로가기 — 누르면 PC에서 사이트 열기</figcaption></figure>
+      <figure class="shot"><img src="img/settings.png" alt=""><figcaption>설정 — 휴대폰·PC로 접속해 입력</figcaption></figure>
       <figure class="shot"><img src="img/meal_today.png" alt=""><figcaption>오늘의 급식 · 칼로리 링 · 알레르기 번호</figcaption></figure>
       <figure class="shot"><img src="img/meal_tomorrow.png" alt=""><figcaption>밀어서 내일 급식 보기</figcaption></figure>
       <figure class="shot"><img src="img/meal_wed.png" alt=""><figcaption>요일별 테마 색상</figcaption></figure>
@@ -123,8 +131,52 @@
   <section>
     <h2 class="title">사용 방법 & 문제 해결</h2>
     <p class="desc">&nbsp;</p>
+    <details open><summary>📅 구글 달력 연결하기</summary>
+      <ol style="color:var(--sub);line-height:1.8;font-size:15px">
+        <li><a href="https://script.google.com" target="_blank" rel="noopener" style="color:#ffd39a">script.google.com</a>에서 <b>새 프로젝트</b>를 만들고, 아래 코드를 통째로 붙여 넣은 뒤 저장합니다.</li>
+        <li><b>배포 → 새 배포 → 유형: 웹 앱</b>을 고르고, 실행 계정은 <b>나</b>, 액세스 권한은 <b>모든 사용자</b>로 배포합니다. (처음에 달력 접근 권한 승인이 한 번 나옵니다)</li>
+        <li>나온 <b>웹 앱 URL</b>(…/exec)을 복사합니다. 이 주소를 아는 사람은 일정 제목을 볼 수 있으니 다른 곳에 올리지 마세요.</li>
+        <li>디스플레이에서 <b>메뉴 → 설정</b>을 열고, 화면의 QR이나 주소로 접속해 달력 주소 칸에 붙여 넣고 저장합니다.</li>
+      </ol>
+      <pre id="gas" style="white-space:pre-wrap;word-break:break-all;background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:12.5px;line-height:1.55;color:#e6defa">function doGet(e) {
+  var tz = 'Asia/Seoul';
+  var offset = (e &amp;&amp; e.parameter &amp;&amp; e.parameter.d === '1') ? 1 : 0;
+  var ymd = Utilities.formatDate(new Date(Date.now() + offset * 86400000), tz, 'yyyy-MM-dd');
+  var start = new Date(ymd + 'T00:00:00+09:00');
+  var end = new Date(start.getTime() + 86400000);
+  var list = [];
+  CalendarApp.getAllCalendars().forEach(function (cal) {
+    if (cal.isHidden() || !cal.isSelected()) return;
+    cal.getEvents(start, end).forEach(function (ev) {
+      var allDay = ev.isAllDayEvent();
+      list.push({
+        k: allDay ? -1 : ev.getStartTime().getTime(),
+        a: allDay,
+        s: allDay ? '' : Utilities.formatDate(ev.getStartTime(), tz, 'HH:mm'),
+        e: allDay ? '' : Utilities.formatDate(ev.getEndTime(), tz, 'HH:mm'),
+        t: ev.getTitle() || '(제목 없음)'
+      });
+    });
+  });
+  list.sort(function (x, y) { return x.k - y.k; });
+  list.forEach(function (x) { delete x.k; });
+  return ContentService.createTextOutput(JSON.stringify({ date: ymd, events: list }))
+    .setMimeType(ContentService.MimeType.JSON);
+}</pre>
+      <button onclick="navigator.clipboard.writeText(document.getElementById('gas').textContent).then(()=>{this.textContent='복사했어요'})" style="all:unset;cursor:pointer;padding:9px 16px;border-radius:10px;background:rgba(255,255,255,.12);font-size:14px;font-weight:600">코드 복사</button>
+    </details>
+    <details><summary>🔗 바로가기로 PC에서 사이트 열기</summary>
+      <ul><li>PC 크롬/엣지에서 <a href="pc.html" style="color:#ffd39a">PC 연결 페이지</a>를 열어 두고, 처음 한 번 포트 선택과 팝업 허용을 합니다.</li>
+      <li>디스플레이에서 <b>메뉴 → 바로가기</b>의 버튼을 누르면 PC에 새 탭으로 열리고, 화면에는 QR 코드도 함께 나옵니다.</li>
+      <li>바로가기 버튼(최대 6개)은 <b>메뉴 → 설정</b>의 설정 페이지에서 이름과 주소를 넣어 만듭니다.</li>
+      <li>디스플레이 화면 자체에는 웹사이트나 영상을 띄울 수 없습니다.</li></ul></details>
+    <details><summary>⚙️ 설정 페이지에 접속이 안 돼요</summary>
+      <ul><li>휴대폰이나 PC가 디스플레이와 <b>같은 Wi-Fi</b>에 연결되어 있어야 합니다.</li>
+      <li>디스플레이의 <b>설정 화면이 켜져 있는 동안에만</b> 접속됩니다. 화면에 보이는 비밀번호 4자리는 열 때마다 바뀝니다.</li>
+      <li>기기끼리 통신을 막아 둔 Wi-Fi(일부 학교·공공 Wi-Fi)에서는 접속되지 않습니다. 이때는 휴대폰 핫스폿에 디스플레이와 휴대폰을 함께 연결해 설정하세요. 저장한 값은 Wi-Fi를 바꿔도 남습니다.</li></ul></details>
     <details><summary>👆 화면 조작</summary>
-      <ul><li>왼쪽으로 밀기: 다음 급식 / 오른쪽으로 밀기: 이전 급식</li>
+      <ul><li><b>급식 화면을 톡 누르면 메뉴</b>가 나옵니다. 각 화면 왼쪽 위의 집 모양 버튼으로 메뉴로 돌아갑니다.</li>
+      <li>왼쪽으로 밀기: 다음 급식 / 오른쪽으로 밀기: 이전 급식</li>
       <li>1분 동안 손대지 않으면 오늘(또는 다음) 급식으로 자동 복귀</li>
       <li>화면을 <b>2초 길게 누르면</b> 급식 정보를 새로 불러옵니다 (평소엔 30분마다 자동 갱신)</li>
       <li>오후 1시 30분이 지나면 다음 날 급식을 먼저 보여 줍니다.</li></ul></details>
