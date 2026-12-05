@@ -1,4 +1,4 @@
-// 두 화면 크기에서 함께 쓰는 화면: 메뉴(8칸), 오늘의 뉴스 — ui::W, ui::H에 맞춰 배치
+// 두 화면 크기에서 함께 쓰는 화면: 메뉴(10칸), 오늘의 뉴스 — ui::W, ui::H에 맞춰 배치
 #pragma once
 #include "news.h"
 
@@ -7,15 +7,15 @@ namespace ui {
 static constexpr bool WIDE = (W >= 700);
 
 // ============================================================ 메뉴
-enum MenuId { MI_MEAL, MI_SCHED, MI_NEWS, MI_CLOCK, MI_TIMER, MI_PICK, MI_GAME, MI_LINKS, MI_SETTINGS, MI_COUNT };
+enum MenuId { MI_MEAL, MI_SCHED, MI_NEWS, MI_CLOCK, MI_FRAME, MI_TIMER, MI_PICK, MI_GAME, MI_LINKS, MI_SETTINGS, MI_COUNT };
 
 inline Btn menuRect(int i) {
   if (WIDE) {
     const int w = (W - 40 - 4 * 12) / 5, h = 168;
     return {20 + (i % 5) * (w + 12), 112 + (i / 5) * (h + 14), w, h};
   }
-  const int w = 140, h = 112;
-  return {16 + (i % 3) * (w + 14), 100 + (i / 3) * (h + 10), w, h};
+  const int w = 104, h = 112;
+  return {16 + (i % 4) * (w + 10), 100 + (i / 4) * (h + 10), w, h};
 }
 inline void iconBase(Spr& s, int cx, int cy, int r, uint32_t bg) {
   glow(s, cx, cy, r * 1.9f, bg, 70);
@@ -55,6 +55,16 @@ inline void menuIcon(Spr& s, MenuId id, int cx, int cy, int r) {
       s.drawWideLine(X(0), Y(0), X(4), Y(2.5f), 0.9f * k, WHITE);
       break;
     }
+    case MI_FRAME: {  // 액자
+      const uint32_t bg = 0xF59F00;
+      iconBase(s, cx, cy, r, bg);
+      s.fillSmoothRoundRect(X(-10), Y(-8.5f), Z(20), Z(17), Z(2.5f), WHITE);
+      s.fillRect(X(-7.5f), Y(-6), Z(15), Z(12), bg);
+      s.fillSmoothCircle(X(-3), Y(-2.5f), Z(2), WHITE);
+      s.fillTriangle(X(-7.5f), Y(6), X(-1), Y(-1), X(3.5f), Y(6), WHITE);
+      s.fillTriangle(X(0), Y(6), X(4), Y(1.5f), X(7.5f), Y(6), WHITE);
+      break;
+    }
     case MI_GAME: {  // 풍선
       const uint32_t bg = 0x15AABF;
       iconBase(s, cx, cy, r, bg);
@@ -78,7 +88,7 @@ inline void renderMenu(Spr& s, int wday, const std::string& date, int hh, int mm
     snprintf(b, sizeof b, "%02d:%02d", hh % 100, mm % 100);
     text(s, FONT_HEAD, b, W - 22, ty, th.accent2, TD::middle_right);
   }
-  static const char* NAMES[MI_COUNT] = {"급식", "오늘 일정", "뉴스", "시계", "타이머", "발표 뽑기", "게임", "바로가기", "설정"};
+  static const char* NAMES[MI_COUNT] = {"급식", "오늘 일정", "뉴스", "시계", "액자", "타이머", "발표 뽑기", "게임", "바로가기", "설정"};
   for (int i = 0; i < MI_COUNT; i++) {
     Btn b = menuRect(i);
     softShadow(s, b.x, b.y + 8, b.w, b.h, 22, 18, 70);

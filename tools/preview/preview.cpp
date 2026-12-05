@@ -6,6 +6,8 @@
 #include "../../firmware/HwangnamMeal/game.h"
 #include "../../firmware/HwangnamMeal/article.h"
 #include "../../firmware/HwangnamMeal/clocks.h"
+#include <cstring>
+#include "../../firmware/HwangnamMeal/photoframe.h"
 #include <fstream>
 #include <sstream>
 
@@ -72,6 +74,14 @@ int main(int argc, char** argv) {
 
   // ---- 메뉴와 앱 화면
   ui::renderMenu(s, 1, "12월 7일 월요일", 11, 52); dump(s, out + "/home.rgb");
+  for (int md = 0; md < 4; md++) {
+    pf::drawMood(s, md, 0.85f, 3000 + md * 20000, ui::W, ui::H);
+    ui::text(s, FONT_LABEL, "23:41", ui::W / 2, ui::H - 34, pf::toU32({255, 240, 220}, 0.5f), ui::TD::middle_center);
+    ui::text(s, FONT_LABEL, "23:41", ui::W / 2, 60, 0xFFF0DC, ui::TD::middle_center);
+    ui::text(s, FONT_LABEL, "23:41", ui::W / 2, 120, 0x808080, ui::TD::middle_center);
+    dump(s, out + "/mood" + std::to_string(md) + ".rgb");
+  }
+  ui::renderStatus(s, 1, ui::ICON_ERROR, "사진이 없어요", "[설정]에서 사진을 올려 주세요"); dump(s, out + "/frame_empty.rgb");
   {
     std::vector<ui::NewsItem> news;
     auto N = [&](const char* t, const char* src) { ui::NewsItem n; n.title = t; n.source = src; n.link = "https://news.example.com/a"; news.push_back(n); };

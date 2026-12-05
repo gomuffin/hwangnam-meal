@@ -17,11 +17,15 @@
 #include <time.h>
 #include "board.h"
 #include <WebServer.h>
+#include <LittleFS.h>
+#include <algorithm>
+#include <esp_heap_caps.h>
 #include "ui.h"
 #include "apps.h"
 #include "game.h"
 #include "article.h"
 #include "clocks.h"
+#include "photoframe.h"
 #include "webpage.h"
 #include "improv.h"
 
@@ -56,7 +60,7 @@ std::vector<Page> pages;
 int curPage = 0, homePage = 0, builtDay = -1;
 
 // 메뉴에서 여는 앱
-enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS, APP_NEWS, APP_GAME, APP_ARTICLE, APP_CLOCK };
+enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS, APP_NEWS, APP_GAME, APP_ARTICLE, APP_CLOCK, APP_FRAME };
 App app = APP_MEAL;
 int homeMinute = -1, lastBright = -1, clockSec = -1, clockStyle = 0;
 App qrBack = APP_LINKS;              // QR 화면에서 돌아갈 곳
@@ -595,6 +599,174 @@ static bool waitTap(int& tx, int& ty) {
   return true;
 }
 
+
+// ---------------- 액자 / 무드등 ----------------
+static bool fsReady = false, frMood = false, frEmpty = false;
+static std::vector<String> frFiles;
+static int frIdx = -1;
+static uint32_t frNextAt = 0, frMoodAt = 0;
+static int cfgFrInt = 10, cfgFrAuto = 0, cfgNightS = 21, cfgNightE = 6, cfgMood = 0, cfgMoodLv = 3;
+static bool cfgFrRand = false, cfgNightAuto = true;
+static const int FR_MAX = 100, FR_STEPS = 9;
+
+static void loadFrameCfg() {
+  cfgFrInt = constrain(prefs.getInt("fint", 10), 3, 3600);
+  cfgFrRand = prefs.getBool("frand", false);
+  cfgFrAuto = constrain(prefs.getInt("fauto", 0), 0, 120);
+  cfgNightAuto = prefs.getBool("nauto", true);
+  cfgNightS = constrain(prefs.getInt("nS", 21), 0, 23);
+  cfgNightE = constrain(prefs.getInt("nE", 6), 0, 23);
+  cfgMood = constrain(prefs.getInt("mood", 0), 0, 3);
+  cfgMoodLv = constrain(prefs.getInt("mlv", 3), 1, 5);
+}
+static bool frMount() {
+  if (!fsReady) {
+    fsReady = LittleFS.begin(true, "/littlefs", 10, "spiffs");
+    if (fsReady && !LittleFS.exists("/p")) LittleFS.mkdir("/p");
+  }
+  return fsReady;
+}
+static void frScan() {
+  frFiles.clear();
+  if (frMount()) {
+    File d = LittleFS.open("/p");
+    if (d) {
+      for (File f = d.openNextFile(); f; f = d.openNextFile()) {
+        String n = f.name();
+        int sl = n.lastIndexOf('/');
+        if (sl >= 0) n = n.substring(sl + 1);
+        if (!f.isDirectory() && n.endsWith(".jpg")) frFiles.push_back(n);
+      }
+      d.close();
+    }
+    std::sort(frFiles.begin(), frFiles.end(), [](const String& a, const String& b) { return a < b; });
+  }
+  prefs.putInt("pcnt", (int)frFiles.size());
+}
+static bool isNightNow() {
+  struct tm t;
+  if (!localNow(t) || cfgNightS == cfgNightE) return false;
+  int h = t.tm_hour;
+  return cfgNightS < cfgNightE ? (h >= cfgNightS && h < cfgNightE) : (h >= cfgNightS || h < cfgNightE);
+}
+static bool frLoadImage(const String& name) {
+  File f = LittleFS.open(String("/p/") + name, "r");
+  if (!f) return false;
+  size_t n = f.size();
+  if (n < 100 || n > 600000) { f.close(); return false; }
+  uint8_t* buf = (uint8_t*)heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+  if (!buf) { f.close(); return false; }
+  size_t got = f.read(buf, n);
+  f.close();
+  base->fillScreen(0);
+  bool ok = (got == n) && base->drawJpg(buf, n, 0, 0, ui::W, ui::H);
+  heap_caps_free(buf);
+  return ok;
+}
+// base 그림을 밝기 t/32로 화면에 내보냄
+static void frShow(int t) {
+  pf::scaleCopy((uint16_t*)frame->getBuffer(), (const uint16_t*)base->getBuffer(), (size_t)ui::W * ui::H, t, ui::g_swap);
+  presentAll();
+}
+static void frFade(bool fadeIn) {
+  for (int i = 1; i <= FR_STEPS; i++) {
+    int t = (int)(32.0f * easeOut((float)i / FR_STEPS));
+    frShow(fadeIn ? t : 32 - t);
+  }
+}
+static void frMoodBrightness() {
+  static const uint8_t BL[5] = {12, 30, 70, 140, 235};
+  if (Board::CAN_DIM) { board.setBrightness(BL[cfgMoodLv - 1]); lastBright = -1; }
+}
+static void frNextPhoto(bool first) {
+  int n = (int)frFiles.size();
+  if (n == 0) return;
+  if (!first) frFade(false);
+  int idx;
+  if (cfgFrRand && n > 1) {
+    idx = (int)random((long)n);
+    if (idx == frIdx) idx = (idx + 1) % n;
+  } else {
+    idx = (frIdx + 1) % n;
+  }
+  bool ok = false;
+  for (int tries = 0; tries < 4 && !ok; tries++) {
+    ok = frLoadImage(frFiles[idx]);
+    if (!ok) idx = (idx + 1) % n;
+  }
+  frIdx = idx;
+  if (!ok) base->fillScreen(0);
+  frFade(true);
+}
+static void frShowEmpty() {
+  ui::renderStatus(*base, nowWday(), ui::ICON_ERROR, "사진이 없어요", "[설정]에서 사진을 올려 주세요");
+  copyAll(frame, base);
+  presentAll();
+}
+static void frEnterPhotos(bool fromMood) {
+  frMood = false;
+  if (Board::CAN_DIM) { board.setBrightness(255); lastBright = -1; }
+  if (frFiles.empty()) { frEmpty = true; frShowEmpty(); return; }
+  frEmpty = false;
+  if (fromMood) { copyAll(base, frame); frFade(false); }
+  frNextPhoto(true);
+  frNextAt = millis() + (uint32_t)cfgFrInt * 1000UL;
+}
+static void frEnterMood() {
+  if (!frMood && !frEmpty && frIdx >= 0 && frNextAt != 0) frFade(false);
+  frMood = true;
+  frMoodBrightness();
+  frMoodAt = 0;
+}
+static void frStart() {
+  frScan();
+  frIdx = -1;
+  frNextAt = 0;
+  frMood = false;
+  if (cfgNightAuto && isNightNow()) { frEnterMood(); return; }
+  frEnterPhotos(false);
+}
+static void frLeave() {
+  frMood = false;
+  if (Board::CAN_DIM) { board.setBrightness(255); lastBright = -1; }
+}
+static void frMoodTick() {
+  if (millis() - frMoodAt < 110) return;
+  frMoodAt = millis();
+  float k = 1.0f;
+  if (!Board::CAN_DIM) { static const float SC[5] = {0.10f, 0.18f, 0.32f, 0.55f, 0.85f}; k = SC[cfgMoodLv - 1]; }
+  pf::drawMood(*frame, cfgMood, k, millis(), ui::W, ui::H);
+  struct tm t;
+  if (localNow(t)) {
+    char b[8];
+    snprintf(b, sizeof b, "%02d:%02d", t.tm_hour, t.tm_min);
+    uint32_t c = pf::toU32({255, 235, 210}, k * 0.8f);
+    ui::text(*frame, FONT_LABEL, b, ui::W / 2, ui::H - 34, c, ui::TD::middle_center);
+  }
+  presentAll();
+}
+static void frTick() {
+  bool wantMood = cfgNightAuto && isNightNow();
+  if (wantMood != frMood) {
+    if (wantMood) frEnterMood();
+    else frEnterPhotos(true);
+    return;
+  }
+  if (frMood) { frMoodTick(); return; }
+  if (frEmpty) return;
+  if (millis() >= frNextAt) {
+    frNextPhoto(false);
+    frNextAt = millis() + (uint32_t)cfgFrInt * 1000UL;
+  }
+  struct tm t;
+  if (!cfgNightAuto && localNow(t)) nightDim(t);
+}
+static bool frameAutoDue() {
+  uint32_t idle = millis() - lastInteract;
+  if (cfgNightAuto && idle > 60000UL && isNightNow()) return true;
+  return cfgFrAuto > 0 && prefs.getInt("pcnt", 0) > 0 && idle > (uint32_t)cfgFrAuto * 60000UL;
+}
+
 // ---------------- 설정값 ----------------
 static void pickReset() {
   int total = cfgNames.empty() ? cfgCount : (int)cfgNames.size();
@@ -603,6 +775,7 @@ static void pickReset() {
   pickLast = 0;
 }
 static void loadConfig() {
+  loadFrameCfg();
   cfgCal = prefs.getString("cal", "");
   cfgNews = prefs.getString("news", DEFAULT_NEWS);
   if (cfgNews.length() == 0 || cfgNews == GOOGLE_NEWS) cfgNews = DEFAULT_NEWS;
@@ -1123,12 +1296,135 @@ static void handleSave() {
   }
 }
 
+// ---- 사진 액자 웹 페이지 ----
+static bool pinOk() { return server.arg("pin") == setPin; }
+static String safePhotoName(const String& raw) {
+  String n;
+  for (size_t i = 0; i < raw.length() && n.length() < 40; i++) {
+    char c = raw[i];
+    if (isalnum((unsigned char)c) || c == '_' || c == '-') n += c;
+  }
+  if (n.length() == 0) return "";
+  return n + ".jpg";
+}
+static void handlePhotos() {
+  lastInteract = millis();
+  if (!pinOk()) { sendPage(403, PAGE_BAD); return; }
+  JsonDocument doc;
+  doc["pin"] = setPin;
+  doc["w"] = ui::W;
+  doc["h"] = ui::H;
+  doc["fi"] = cfgFrInt;
+  doc["fr"] = cfgFrRand;
+  doc["fa"] = cfgFrAuto;
+  doc["na"] = cfgNightAuto;
+  doc["ns"] = cfgNightS;
+  doc["ne"] = cfgNightE;
+  doc["md"] = cfgMood;
+  doc["ml"] = cfgMoodLv;
+  std::string json;
+  serializeJson(doc, json);
+  std::string form = PAGE_PHOTOS;
+  replaceAll(form, "/*CFG*/", json);
+  sendPage(200, form.c_str());
+}
+static void handlePhotoList() {
+  lastInteract = millis();
+  if (!pinOk()) { server.send(403, "text/plain", "pin"); return; }
+  frScan();
+  JsonDocument doc;
+  JsonArray arr = doc["files"].to<JsonArray>();
+  for (auto& f : frFiles) arr.add(f);
+  doc["free"] = fsReady ? (int)(LittleFS.totalBytes() - LittleFS.usedBytes()) : 0;
+  String out;
+  serializeJson(doc, out);
+  server.send(200, "application/json", out);
+}
+static void handlePhotoImg() {
+  lastInteract = millis();
+  if (!pinOk() || !frMount()) { server.send(403, "text/plain", "x"); return; }
+  String n = safePhotoName(server.arg("n"));
+  File f = n.length() ? LittleFS.open(String("/p/") + n, "r") : File();
+  if (!f) { server.send(404, "text/plain", "none"); return; }
+  server.streamFile(f, "image/jpeg");
+  f.close();
+}
+static void handlePhotoDel() {
+  lastInteract = millis();
+  if (!pinOk() || !frMount()) { server.send(403, "text/plain", "x"); return; }
+  String n = safePhotoName(server.arg("n"));
+  if (n.length()) LittleFS.remove(String("/p/") + n);
+  frScan();
+  server.send(200, "text/plain", "ok");
+}
+static void handlePhotoDelAll() {
+  lastInteract = millis();
+  if (!pinOk() || !frMount()) { server.send(403, "text/plain", "x"); return; }
+  frScan();
+  for (auto& f : frFiles) LittleFS.remove(String("/p/") + f);
+  frScan();
+  server.send(200, "text/plain", "ok");
+}
+static File upFile;
+static String upPath;
+static bool upOk = false;
+static size_t upBytes = 0;
+static void handlePhotoUpload() {
+  HTTPUpload& u = server.upload();
+  if (u.status == UPLOAD_FILE_START) {
+    lastInteract = millis();
+    upOk = false;
+    upBytes = 0;
+    upPath = "";
+    if (!pinOk() || !frMount()) return;
+    String n = safePhotoName(u.filename);
+    if (n.length() == 0) return;
+    frScan();
+    if ((int)frFiles.size() >= FR_MAX) return;
+    if (LittleFS.totalBytes() - LittleFS.usedBytes() < 450000UL) return;
+    upPath = String("/p/") + n;
+    upFile = LittleFS.open(upPath, "w");
+    upOk = (bool)upFile;
+  } else if (u.status == UPLOAD_FILE_WRITE) {
+    if (upOk) {
+      upBytes += u.currentSize;
+      if (upBytes > 450000UL || upFile.write(u.buf, u.currentSize) != u.currentSize) upOk = false;
+    }
+  } else if (u.status == UPLOAD_FILE_END || u.status == UPLOAD_FILE_ABORTED) {
+    if (upFile) upFile.close();
+    if ((!upOk || u.status == UPLOAD_FILE_ABORTED) && upPath.length()) LittleFS.remove(upPath);
+    if (u.status == UPLOAD_FILE_ABORTED) upOk = false;
+  }
+}
+static void handlePhotoUploadDone() {
+  lastInteract = millis();
+  frScan();
+  if (upOk) server.send(200, "text/plain", "ok");
+  else server.send(507, "text/plain", "full");
+}
+static void handleFrameSave() {
+  lastInteract = millis();
+  if (!pinOk()) { sendPage(403, PAGE_BAD); return; }
+  prefs.putInt("fint", constrain(server.arg("fi").toInt(), 3, 3600));
+  prefs.putBool("frand", server.hasArg("fr"));
+  prefs.putInt("fauto", constrain(server.arg("fa").toInt(), 0, 120));
+  prefs.putBool("nauto", server.hasArg("na"));
+  prefs.putInt("nS", constrain(server.arg("ns").toInt(), 0, 23));
+  prefs.putInt("nE", constrain(server.arg("ne").toInt(), 0, 23));
+  prefs.putInt("mood", constrain(server.arg("md").toInt(), 0, 3));
+  prefs.putInt("mlv", constrain(server.arg("ml").toInt(), 1, 5));
+  loadFrameCfg();
+  sendPage(200, PAGE_SAVED);
+}
+
 // ---------------- 앱 전환 ----------------
 static void leaveApps() {
+  if (app == APP_FRAME) frLeave();
   if (serverOn) { server.stop(); serverOn = false; }
   app = APP_MEAL;
 }
 static void openApp(App a) {
+  if (app == APP_FRAME && a != APP_FRAME) frLeave();
   if (a != APP_SETTINGS && serverOn) { server.stop(); serverOn = false; }
   app = a;
   lastInteract = millis();
@@ -1146,6 +1442,7 @@ static void openApp(App a) {
       ui::renderClockStyleBase(*base, clockStyle, nowWday(), todayDays());
       clockSec = -1;
       break;
+    case APP_FRAME: frStart(); break;
     case APP_SETTINGS:
       setPin = String(1000 + (int)random(9000L));
       if (WiFi.status() == WL_CONNECTED) { server.begin(); serverOn = true; }
@@ -1187,6 +1484,7 @@ static void appLoop() {
             case ui::MI_SCHED: openApp(APP_SCHED); break;
             case ui::MI_NEWS: openApp(APP_NEWS); break;
             case ui::MI_CLOCK: openApp(APP_CLOCK); break;
+            case ui::MI_FRAME: openApp(APP_FRAME); break;
             case ui::MI_TIMER: openApp(APP_TIMER); break;
             case ui::MI_PICK: openApp(APP_PICK); break;
             case ui::MI_GAME: openApp(APP_GAME); break;
@@ -1290,6 +1588,10 @@ static void appLoop() {
       }
       break;
     }
+    case APP_FRAME:  // 화면을 누르면 메뉴로
+      if (tap) { openApp(APP_HOME); break; }
+      frTick();
+      break;
     case APP_SETTINGS:
       if (serverOn) server.handleClient();
       if (home) openApp(APP_HOME);
@@ -1331,6 +1633,13 @@ void setup() {
   pickReset();
   server.on("/", HTTP_GET, handleRoot);
   server.on("/save", HTTP_POST, handleSave);
+  server.on("/photos", HTTP_GET, handlePhotos);
+  server.on("/plist", HTTP_GET, handlePhotoList);
+  server.on("/pimg", HTTP_GET, handlePhotoImg);
+  server.on("/pdel", HTTP_POST, handlePhotoDel);
+  server.on("/pdelall", HTTP_POST, handlePhotoDelAll);
+  server.on("/pup", HTTP_POST, handlePhotoUploadDone, handlePhotoUpload);
+  server.on("/fsave", HTTP_POST, handleFrameSave);
   wifiSsid = prefs.getString("ssid", FALLBACK_SSID);
   wifiPass = prefs.getString("pass", FALLBACK_PASS);
   WiFi.mode(WIFI_STA);
@@ -1406,6 +1715,7 @@ void loop() {
         while (curPage != homePage) slideTo(curPage, curPage + step, 0);
         lastInteract = millis();
       }
+      if (frameAutoDue()) { openApp(APP_FRAME); break; }
       if (todayDays() != builtDay && todayDays() != 0) refreshNow(false);
       else if (millis() - lastFetch > REFRESH_MS) refreshNow(false);
       break;
