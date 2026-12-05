@@ -11,7 +11,7 @@
 
 namespace ui {
 
-static constexpr int W = 480, H = 480;
+static constexpr int W = 800, H = 480;
 using Spr = LGFX_Sprite;
 using TD = lgfx::textdatum_t;
 
@@ -244,11 +244,11 @@ inline void drawBackground(Spr& s, const Theme& th, uint32_t seed) {
   static const int8_t bayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
   RGB T = rgb(th.top), B = rgb(th.bottom), GA = rgb(th.glowA), GB = rgb(th.glowB);
   uint16_t* b = px(s);
-  const float ax = 410, ay = 20, ar2 = 300.f * 300.f;
-  const float bx = 20, by = 500, br2 = 340.f * 340.f;
+  const float ax = W - 90, ay = 10, ar2 = 420.f * 420.f;
+  const float bx = 40, by = H + 30, br2 = 460.f * 460.f;
   for (int y = 0; y < H; y++) {
     for (int x = 0; x < W; x++) {
-      float t = (y * 0.82f + x * 0.18f) / H;
+      float t = y * 0.82f / H + x * 0.18f / W;
       t = t * t * (3 - 2 * t);
       float r = T.r + (B.r - T.r) * t, g = T.g + (B.g - T.g) * t, bl = T.b + (B.b - T.b) * t;
       float dx = x - ax, dy = y - ay;
@@ -266,7 +266,7 @@ inline void drawBackground(Spr& s, const Theme& th, uint32_t seed) {
   // 반짝이는 별
   uint32_t st = seed * 2654435761u + 12345u;
   auto rnd = [&]() { st = st * 1664525u + 1013904223u; return st >> 8; };
-  for (int i = 0; i < 46; i++) {
+  for (int i = 0; i < 80; i++) {
     int x = (int)(rnd() % W), y = (int)(rnd() % H);
     int a = 60 + (int)(rnd() % 150);
     if (rnd() % 7 == 0) glow(s, x, y, 5.5f, WHITE, a / 2);
@@ -390,11 +390,11 @@ inline int pill(Spr& s, int x, int cy, const std::string& t, uint32_t fill, int 
   text(s, FONT_SMALL, t, x + w / 2, cy + 1, tc, TD::middle_center);
   return w;
 }
-inline void pageDots(Spr& s, int cy, int idx, int n, const Theme& th) {
+inline void pageDots(Spr& s, int cx, int cy, int idx, int n, const Theme& th) {
   if (n <= 1) return;
   const int gap = 8, dot = 8, act = 24;
   int total = (n - 1) * (dot + gap) + act;
-  int x = W / 2 - total / 2;
+  int x = cx - total / 2;
   for (int i = 0; i < n; i++) {
     if (i == idx) { s.fillSmoothRoundRect(x, cy - 4, act, 8, 4, th.accent); x += act + gap; }
     else { blendRoundRect(s, x, cy - 4, dot, 8, 4, WHITE, 90, 90); x += dot + gap; }
@@ -403,21 +403,21 @@ inline void pageDots(Spr& s, int cy, int idx, int n, const Theme& th) {
 
 // ============================================================ 급식 화면 레이아웃
 struct RowLayout { int top, rowH, n; float scale; int iconR; };
-static constexpr int CARD_X = 16, CARD_Y = 112, CARD_W = 448, CARD_H = 298;
-static constexpr int RING_CX = 410, RING_CY = 58, RING_R = 40, RING_T = 9;
-static constexpr int CLOCK_X = 340, CLOCK_Y = 438, CLOCK_W = 132, CLOCK_H = 36;     // 작은 시계 영역
-static constexpr int BIGCLOCK_X = 20, BIGCLOCK_Y = 58, BIGCLOCK_W = 440, BIGCLOCK_H = 120;
-static constexpr int SPIN_CX = 240, SPIN_CY = 190, SPIN_R = 44;
+static constexpr int CARD_X = 312, CARD_Y = 24, CARD_W = 464, CARD_H = 432;      // 메뉴 카드(오른쪽)
+static constexpr int RING_CX = 164, RING_CY = 250, RING_R = 78, RING_T = 14;      // 칼로리 고리(왼쪽)
+static constexpr int CLOCK_X = 20, CLOCK_Y = 404, CLOCK_W = 150, CLOCK_H = 56;    // 작은 시계 영역
+static constexpr int BIGCLOCK_X = 20, BIGCLOCK_Y = 110, BIGCLOCK_W = 384, BIGCLOCK_H = 130, BIGCLOCK_CX = 212;
+static constexpr int SPIN_CX = 400, SPIN_CY = 190, SPIN_R = 44;
 
 inline RowLayout rowLayout(int n) {
   RowLayout L;
   L.n = n < 1 ? 1 : n;
   int avail = CARD_H - 24;
   L.rowH = avail / L.n;
-  if (L.rowH > 46) L.rowH = 46;
+  if (L.rowH > 50) L.rowH = 50;
   L.top = CARD_Y + (CARD_H - L.rowH * L.n) / 2;
   L.scale = L.rowH >= 34 ? 1.f : (L.rowH >= 30 ? 0.9f : (L.rowH >= 26 ? 0.8f : 0.7f));
-  L.iconR = L.rowH >= 36 ? 15 : (L.rowH >= 30 ? 13 : 11);
+  L.iconR = L.rowH >= 44 ? 17 : (L.rowH >= 36 ? 15 : (L.rowH >= 30 ? 13 : 11));
   return L;
 }
 inline void rowRect(const RowLayout& L, int i, int& x, int& y, int& w, int& h) {
@@ -460,14 +460,14 @@ inline void drawKcal(Spr& s, const Meal& m, const Theme& th, float t, bool numbe
   if (sw > 0.003f) {
     arcAA(s, RING_CX, RING_CY, RING_R, RING_T, 0, sw, th.accent2, th.accent, 255, 255, true);
     float ea = sw * 6.2831853f;
-    glow(s, (int)(RING_CX + sinf(ea) * RING_R), (int)(RING_CY - cosf(ea) * RING_R), 13, th.accent2, 110);
+    glow(s, (int)(RING_CX + sinf(ea) * RING_R), (int)(RING_CY - cosf(ea) * RING_R), 18, th.accent2, 110);
   }
   if (number) {
     char b[16];
     snprintf(b, sizeof b, "%d", (int)(m.kcal * t + 0.5f));
     if (m.kcal <= 0) snprintf(b, sizeof b, "-");
-    text(s, FONT_LABEL, b, RING_CX, RING_CY - 6, WHITE, TD::middle_center);
-    text(s, FONT_SMALL, "kcal", RING_CX, RING_CY + 15, mix(WHITE, th.bottom, 0.35f), TD::middle_center, 0.85f);
+    text(s, FONT_TITLE, b, RING_CX, RING_CY - 8, WHITE, TD::middle_center);
+    text(s, FONT_SMALL, "kcal", RING_CX, RING_CY + 26, mix(WHITE, th.bottom, 0.35f), TD::middle_center);
   }
 }
 
@@ -476,7 +476,7 @@ struct PageCtx { int todayDays = 0; int index = 0; int count = 1; };
 inline void nutrition(Spr& s, const Meal& m, const Theme& th) {
   struct N { const char* k; float v; uint32_t c; } ns[3] = {
     {"탄", m.carb, 0xFFC857}, {"단", m.protein, 0x6EE7B7}, {"지", m.fat, 0xFF8FA3}};
-  int x = 26, cy = 456;
+  int x = 28, cy = 372;
   for (auto& n : ns) {
     if (n.v <= 0) continue;
     char b[24];
@@ -493,18 +493,18 @@ inline void nutrition(Spr& s, const Meal& m, const Theme& th) {
 inline void renderMeal(Spr& s, const Meal& m, const PageCtx& c, bool rows, float ringT, bool ringNumber) {
   const Theme& th = themeFor(m.wday);
   drawBackground(s, th, (uint32_t)m.days);
-  // 헤더
+  // 헤더 (왼쪽)
   std::string lab = "황남초등학교 · " + m.mealName;
-  text(s, FONT_SMALL, lab, 24, 30, th.accent2, TD::middle_left);
+  text(s, FONT_SMALL, lab, 28, 40, th.accent2, TD::middle_left);
   int lw = textW(s, FONT_SMALL, lab);
   int diff = m.days - c.todayDays;
-  if (diff == 0) pill(s, 24 + lw + 10, 30, relLabel(diff), th.accent, 255, th.bottom);
-  else pill(s, 24 + lw + 10, 30, relLabel(diff), WHITE, 46, WHITE);
+  if (diff == 0) pill(s, 28 + lw + 10, 40, relLabel(diff), th.accent, 255, th.bottom);
+  else pill(s, 28 + lw + 10, 40, relLabel(diff), WHITE, 46, WHITE);
   std::string title = dateTitle(m);
   float tsc = 1.f;
   int tw = textW(s, FONT_TITLE, title);
-  if (tw > 330) tsc = 330.f / tw;
-  text(s, FONT_TITLE, title, 22, 76, WHITE, TD::middle_left, tsc);
+  if (tw > 272) tsc = 272.f / tw;
+  text(s, FONT_TITLE, title, 26, 100, WHITE, TD::middle_left, tsc);
   drawKcal(s, m, th, ringT, ringNumber);
   // 카드
   glassCard(s, CARD_X, CARD_Y, CARD_W, CARD_H, 24);
@@ -512,9 +512,11 @@ inline void renderMeal(Spr& s, const Meal& m, const PageCtx& c, bool rows, float
     RowLayout L = rowLayout((int)m.items.size());
     for (size_t i = 0; i < m.items.size() && (int)i < L.n; i++) drawRow(s, L, (int)i, m.items[i], th);
   }
-  pageDots(s, 424, c.index, c.count, th);
+  pageDots(s, 232, 432, c.index, c.count, th);
   nutrition(s, m, th);
 }
+
+inline void multiline(Spr& s, const uint8_t* f, const std::string& str, int cx, int y, int lineH, uint32_t c);
 
 // 급식 없는 날 (주말/방학)
 inline void renderNoMeal(Spr& s, int todayDays, const Meal* next, const PageCtx& c) {
@@ -525,42 +527,37 @@ inline void renderNoMeal(Spr& s, int todayDays, const Meal* next, const PageCtx&
   civilFromDays(todayDays, y, mo, d);
   char b[64];
   snprintf(b, sizeof b, "%d월 %d일 %s요일", mo, d, weekdayName(wd));
-  text(s, FONT_SMALL, "황남초등학교", W / 2, 36, th.accent2, TD::middle_center);
-  text(s, FONT_LABEL, b, W / 2, 192, mix(WHITE, th.bottom, 0.15f), TD::middle_center);
+  const int lcx = BIGCLOCK_CX;
+  text(s, FONT_SMALL, "황남초등학교", 28, 40, th.accent2, TD::middle_left);
+  text(s, FONT_LABEL, b, lcx, 286, mix(WHITE, th.bottom, 0.15f), TD::middle_center);
   bool weekend = (wd == 0 || wd == 6);
-  text(s, FONT_MENU, weekend ? "오늘은 급식이 없는 주말이에요" : "오늘은 급식이 없어요", W / 2, 226, WHITE, TD::middle_center);
+  text(s, FONT_MENU, weekend ? "오늘은 급식이 없는 주말이에요" : "오늘은 급식이 없어요", lcx, 326, WHITE, TD::middle_center);
 
-  const int cx = 16, cy = 256, cw = 448, ch = 194;
+  const int cx = 424, cy = 24, cw = 360, ch = 432;
   glassCard(s, cx, cy, cw, ch, 24);
   if (!next) {
-    text(s, FONT_LABEL, "예정된 급식 정보가 아직 없어요", W / 2, cy + ch / 2, WHITE, TD::middle_center);
+    multiline(s, FONT_LABEL, "예정된 급식 정보가\n아직 없어요", cx + cw / 2, cy + ch / 2 - 15, 30, WHITE);
   } else {
     std::string lab = "다음 급식";
-    text(s, FONT_SMALL, lab, cx + 24, cy + 28, th.accent2, TD::middle_left);
+    text(s, FONT_SMALL, lab, cx + 24, cy + 32, th.accent2, TD::middle_left);
     int lw = textW(s, FONT_SMALL, lab);
-    int pw = pill(s, cx + 24 + lw + 10, cy + 28, relLabel(next->days - todayDays), th.accent, 255, th.bottom);
-    std::string dt = dateTitle(*next);
-    text(s, FONT_LABEL, dt, cx + 24 + lw + 10 + pw + 10, cy + 29, WHITE, TD::middle_left);
-    int col = 0, row = 0;
-    int shown = 0, maxShow = 6;
+    pill(s, cx + 24 + lw + 10, cy + 32, relLabel(next->days - todayDays), th.accent, 255, th.bottom);
+    text(s, FONT_LABEL, dateTitle(*next), cx + 24, cy + 68, WHITE, TD::middle_left);
+    int shown = 0, maxShow = 7;
     for (auto& it : next->items) {
       if (shown >= maxShow) break;
-      int ix = cx + 22 + col * 212, iy = cy + 64 + row * 34;
-      foodIcon(s, it.cat, ix + 12, iy, 12);
+      int iy = cy + 112 + shown * 40;
+      foodIcon(s, it.cat, cx + 38, iy, 13);
       std::string nm = it.name;
-      float sc = fitText(s, FONT_MENU, nm, (int)(170 / 0.78f), 0.7f) * 0.78f;
-      text(s, FONT_MENU, nm, ix + 32, iy + 1, WHITE, TD::middle_left, sc);
+      float sc = fitText(s, FONT_MENU, nm, (int)((cw - 84) / 0.85f), 0.75f) * 0.85f;
+      text(s, FONT_MENU, nm, cx + 62, iy + 1, WHITE, TD::middle_left, sc);
       shown++;
-      if (++col == 2) { col = 0; row++; }
     }
-    if ((int)next->items.size() > maxShow) {
-      snprintf(b, sizeof b, "외 %d가지  ·  밀어서 전체 보기 →", (int)next->items.size() - maxShow);
-    } else {
-      snprintf(b, sizeof b, "밀어서 전체 보기 →");
-    }
-    text(s, FONT_SMALL, b, cx + cw - 22, cy + ch - 18, mix(WHITE, th.bottom, 0.4f), TD::middle_right, 0.9f);
+    if ((int)next->items.size() > maxShow) snprintf(b, sizeof b, "외 %d가지  ·  밀어서 전체 보기 →", (int)next->items.size() - maxShow);
+    else snprintf(b, sizeof b, "밀어서 전체 보기 →");
+    text(s, FONT_SMALL, b, cx + cw - 22, cy + ch - 20, mix(WHITE, th.bottom, 0.4f), TD::middle_right);
   }
-  pageDots(s, 466, c.index, c.count, th);
+  pageDots(s, lcx, 440, c.index, c.count, th);
 }
 
 // 상태 화면 (부팅/와이파이/오류)
@@ -608,18 +605,18 @@ inline void renderStatus(Spr& s, int wday, StatusIcon icon, const std::string& t
   drawBackground(s, th, 99u);
   switch (icon) {
     case ICON_WIFI:
-      glow(s, 240, 200, 110, th.accent, 60);
-      for (int i = 0; i < 3; i++) arcAA(s, 240, 222, 24.f + i * 22, 9, 0.875f, 0.25f, WHITE, WHITE, 255, 255, true);
-      s.fillSmoothCircle(240, 222, 8, WHITE);
+      glow(s, W / 2, 200, 110, th.accent, 60);
+      for (int i = 0; i < 3; i++) arcAA(s, W / 2, 222, 24.f + i * 22, 9, 0.875f, 0.25f, WHITE, WHITE, 255, 255, true);
+      s.fillSmoothCircle(W / 2, 222, 8, WHITE);
       break;
     case ICON_ERROR:
-      glow(s, 240, 190, 110, 0xFF6B6B, 70);
-      arcAA(s, 240, 190, 46, 8, 0, 1, 0xFF8A8A, 0xFF8A8A, 255, 255, false);
-      s.fillSmoothRoundRect(235, 160, 10, 38, 5, WHITE);
-      s.fillSmoothCircle(240, 214, 6, WHITE);
+      glow(s, W / 2, 190, 110, 0xFF6B6B, 70);
+      arcAA(s, W / 2, 190, 46, 8, 0, 1, 0xFF8A8A, 0xFF8A8A, 255, 255, false);
+      s.fillSmoothRoundRect(W / 2 - 5, 160, 10, 38, 5, WHITE);
+      s.fillSmoothCircle(W / 2, 214, 6, WHITE);
       break;
     case ICON_BOWL:
-      bowlIllustration(s, 240, 176, th);
+      bowlIllustration(s, W / 2, 176, th);
       break;
     default:
       glow(s, SPIN_CX, SPIN_CY, 110, th.accent, 60);
@@ -636,7 +633,7 @@ inline void renderStatus(Spr& s, int wday, StatusIcon icon, const std::string& t
 inline void drawSmallClock(Spr& s, int hh, int mm, const Theme& th) {
   char b[8];
   snprintf(b, sizeof b, "%02d:%02d", hh, mm);
-  text(s, FONT_LABEL, b, CLOCK_X + CLOCK_W - 8, CLOCK_Y + CLOCK_H / 2 + 1, mix(WHITE, th.bottom, 0.1f), TD::middle_right);
+  text(s, FONT_TITLE, b, 28, CLOCK_Y + CLOCK_H / 2 + 1, mix(WHITE, th.bottom, 0.1f), TD::middle_left, 0.9f);
 }
 inline void drawBigClock(Spr& s, int hh, int mm, int sec, const Theme& th) {
   char h[4], m[4];
@@ -644,9 +641,9 @@ inline void drawBigClock(Spr& s, int hh, int mm, int sec, const Theme& th) {
   snprintf(m, sizeof m, "%02d", mm);
   int cy = BIGCLOCK_Y + BIGCLOCK_H / 2 + 4;
   int cw = textW(s, FONT_CLOCK, ":");
-  text(s, FONT_CLOCK, h, W / 2 - cw / 2 - 4, cy, WHITE, TD::middle_right);
-  text(s, FONT_CLOCK, m, W / 2 + cw / 2 + 4, cy, WHITE, TD::middle_left);
-  text(s, FONT_CLOCK, ":", W / 2, cy - 6, (sec & 1) ? mix(th.accent, th.bottom, 0.5f) : th.accent, TD::middle_center);
+  text(s, FONT_CLOCK, h, BIGCLOCK_CX - cw / 2 - 4, cy, WHITE, TD::middle_right);
+  text(s, FONT_CLOCK, m, BIGCLOCK_CX + cw / 2 + 4, cy, WHITE, TD::middle_left);
+  text(s, FONT_CLOCK, ":", BIGCLOCK_CX, cy - 6, (sec & 1) ? mix(th.accent, th.bottom, 0.5f) : th.accent, TD::middle_center);
 }
 
 }  // namespace ui

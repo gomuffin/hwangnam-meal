@@ -39,13 +39,13 @@
   .btn:hover{transform:translateY(-2px);box-shadow:0 14px 36px rgba(255,143,163,.5)}
   .warn{display:block;padding:14px 16px;border-radius:14px;background:rgba(255,107,107,.14);border:1px solid rgba(255,107,107,.35);color:#ffd0d0;font-size:15px;line-height:1.55}
   .meta{margin-top:14px;font-size:13px;color:var(--sub)}
-  .device{position:relative;justify-self:center;width:min(440px,90vw);aspect-ratio:1;border-radius:34px;padding:22px;
+  .device{position:relative;justify-self:center;width:min(520px,92vw);aspect-ratio:5/3.15;border-radius:28px;padding:18px;
     background:linear-gradient(145deg,#d9dce3,#8b9099 45%,#e8eaef 70%,#9aa0a8);box-shadow:0 40px 80px rgba(0,0,0,.6), inset 0 2px 0 rgba(255,255,255,.7);
     transform:perspective(1200px) rotateY(-12deg) rotateX(4deg);transition:transform .6s}
   .device:hover{transform:perspective(1200px) rotateY(-4deg) rotateX(2deg)}
   .device .bezel{width:100%;height:100%;border-radius:16px;background:#000;padding:10px;box-shadow:inset 0 0 0 2px #111}
   .device img{width:100%;height:100%;display:block;border-radius:6px;image-rendering:auto}
-  .device::after{content:"";position:absolute;inset:22px;border-radius:16px;pointer-events:none;
+  .device::after{content:"";position:absolute;inset:18px;border-radius:16px;pointer-events:none;
     background:linear-gradient(125deg,rgba(255,255,255,.16) 0%,rgba(255,255,255,0) 38%)}
   .glowring{position:absolute;inset:-60px;z-index:-1;border-radius:50%;background:radial-gradient(closest-side,rgba(255,143,163,.35),transparent)}
   section{margin-top:96px}
@@ -76,8 +76,8 @@
 
   <div class="hero">
     <div>
-      <h1>오늘의 급식을<br><em>4인치 화면</em>에 띄우세요</h1>
-      <p class="lead">ESP32-S3 4인치 터치 디스플레이를 USB로 꽂고 버튼 한 번이면 끝. 프로그램 설치 없이 브라우저에서 바로 펌웨어를 굽고 Wi-Fi까지 연결합니다.</p>
+      <h1>오늘의 급식을<br><em>7인치 화면</em>에 띄우세요</h1>
+      <p class="lead">Waveshare ESP32-S3 7인치 터치 디스플레이를 USB로 꽂고 버튼 한 번이면 끝. 프로그램 설치 없이 브라우저에서 바로 펌웨어를 굽고 Wi-Fi까지 연결합니다.</p>
       <div class="chips">
         <span class="chip">🍚 NEIS 실시간 급식</span><span class="chip">🔥 칼로리·영양 정보</span>
         <span class="chip">👆 밀어서 다음 급식</span><span class="chip">📅 구글 달력 오늘 일정</span>
@@ -85,7 +85,7 @@
       </div>
       <div class="install">
         <h2>USB로 바로 설치</h2>
-        <p>디스플레이를 USB-C 케이블로 컴퓨터에 연결한 뒤 버튼을 누르세요.</p>
+        <p>디스플레이 뒷면의 <b>UART</b>라고 적힌 USB-C 단자를 컴퓨터에 연결한 뒤 버튼을 누르세요. (UART 선택 스위치는 UART1 쪽)</p>
         <esp-web-install-button manifest="manifest.json">
           <button class="btn" slot="activate">⚡ 디스플레이에 설치하기</button>
           <span class="warn" slot="unsupported">이 브라우저는 USB 설치를 지원하지 않아요. <b>PC/Mac의 크롬(Chrome) 또는 엣지(Edge)</b>로 열어 주세요. (모바일·사파리·파이어폭스 불가)</span>
@@ -102,9 +102,9 @@
     <h2 class="title">설치는 이렇게</h2>
     <p class="desc">처음 한 번만 하면, 이후에는 전원만 꽂으면 자동으로 급식이 나와요.</p>
     <div class="steps">
-      <div class="step"><b>1</b><h3>USB 연결</h3><p>데이터 전송이 되는 USB-C 케이블로 디스플레이와 컴퓨터를 연결합니다.</p></div>
-      <div class="step"><b>2</b><h3>설치 버튼</h3><p>위의 <kbd>디스플레이에 설치하기</kbd>를 누르고 목록에서 포트(USB JTAG/serial 또는 CH340 등)를 고릅니다.</p></div>
-      <div class="step"><b>3</b><h3>INSTALL</h3><p><kbd>Install</kbd> → <kbd>Next</kbd>를 누르면 1~3분 동안 펌웨어가 설치됩니다. 창을 닫지 마세요.</p></div>
+      <div class="step"><b>1</b><h3>USB 연결</h3><p>데이터 전송이 되는 USB-C 케이블을 디스플레이의 <b>UART</b> 단자에 꽂아 컴퓨터와 연결합니다.</p></div>
+      <div class="step"><b>2</b><h3>설치 버튼</h3><p>위의 <kbd>디스플레이에 설치하기</kbd>를 누르고 목록에서 포트(USB Serial, CH343 등)를 고릅니다.</p></div>
+      <div class="step"><b>3</b><h3>INSTALL</h3><p><kbd>Install</kbd> → <kbd>Next</kbd>를 누르면 2~4분 동안 펌웨어가 설치됩니다. 창을 닫지 마세요.</p></div>
       <div class="step"><b>4</b><h3>Wi-Fi 연결</h3><p>설치가 끝나면 나오는 <kbd>Connect to Wi-Fi</kbd>에서 와이파이 이름과 비밀번호를 넣으면 끝!</p></div>
     </div>
   </section>
@@ -182,14 +182,15 @@
       <li>오후 1시 30분이 지나면 다음 날 급식을 먼저 보여 줍니다.</li></ul></details>
     <details><summary>🔌 포트 목록에 아무것도 안 보여요</summary>
       <ul><li>충전 전용 케이블이 아닌 <b>데이터 케이블</b>인지 확인하세요.</li>
-      <li>보드 뒷면 <kbd>BOOT</kbd> 버튼을 누른 채로 USB를 꽂은 뒤 다시 시도해 보세요.</li>
-      <li>윈도우에서 CH340 포트가 안 보이면 CH340 드라이버를 설치하세요.</li></ul></details>
+      <li>USB-C 단자가 두 개입니다. <b>UART</b>라고 적힌 쪽에 꽂았는지, 옆의 UART 선택 스위치가 UART1 쪽인지 확인하세요.</li>
+      <li>보드 뒷면 <kbd>BOOT</kbd> 버튼을 누른 채로 <kbd>RESET</kbd>을 한 번 누른 뒤 다시 시도해 보세요.</li>
+      <li>윈도우에서 포트가 안 보이면 CH343 드라이버를 설치하세요.</li></ul></details>
     <details><summary>📶 Wi-Fi 연결이 안 돼요</summary>
       <ul><li>ESP32는 <b>2.4GHz</b> Wi-Fi만 연결됩니다. (5GHz 전용 불가)</li>
       <li>아이디/비밀번호를 웹 페이지에서 입력하는 방식(캡티브 포털)이나 기업용(802.1X) Wi-Fi는 쓸 수 없어요. 휴대폰 핫스폿이나 일반 공유기 Wi-Fi를 사용하세요.</li>
       <li>Wi-Fi를 바꾸려면 USB를 연결하고 이 페이지에서 다시 <kbd>디스플레이에 설치하기</kbd> → <kbd>Change Wi-Fi</kbd>를 누르세요.</li></ul></details>
     <details><summary>🖥️ 설치는 됐는데 화면이 안 나와요</summary>
-      <ul><li>이 펌웨어는 <b>ESP32-4848S040 (Guition/Sunton, ST7701S + GT911, 480×480)</b> 보드용입니다.</li>
+      <ul><li>이 펌웨어는 <b>Waveshare ESP32-S3-Touch-LCD-7 (800×480, 터치 모델)</b> 전용입니다. 4인치 보드에는 맞지 않습니다.</li>
       <li>전원을 뽑았다 다시 꽂아 보세요. 그래도 검은 화면이면 보드 모델(뒷면 인쇄)을 확인해 주세요.</li></ul></details>
     <details><summary>🏫 다른 학교 급식을 보고 싶어요</summary>
       <p>펌웨어 소스의 <kbd>OFFICE_CODE</kbd>·<kbd>SCHOOL_CODE</kbd> 값을 바꾸면 됩니다. (황남초: R10 / 8771108)</p></details>
@@ -202,7 +203,7 @@
 </div>
 <script>
 fetch('manifest.json',{cache:'no-store'}).then(r=>r.json()).then(m=>{
-  document.getElementById('ver').textContent = `펌웨어 v${m.version} · ESP32-S3 (N16R8) · 설치 시간 약 1~3분`;
+  document.getElementById('ver').textContent = `펌웨어 v${m.version} · Waveshare ESP32-S3-Touch-LCD-7 · 설치 시간 약 2~4분`;
 }).catch(()=>{document.getElementById('ver').textContent='펌웨어 빌드가 아직 준비되지 않았어요.';});
 </script>
 </body>

@@ -1,6 +1,7 @@
 /*
   황남초등학교 오늘의 급식 디스플레이
-  보드 : ESP32-S3 4인치 86박스 480x480 터치 (ESP32-4848S040 / ST7701S + GT911, N16R8)
+  보드 : Waveshare ESP32-S3-Touch-LCD-7 (7인치 800x480 터치, GT911, N16R8)
+         "UART"라고 적힌 USB-C 단자로 PC와 연결 (설치 · Wi-Fi 설정 · 바로가기 열기)
   데이터: NEIS 교육정보 개방 포털 급식식단정보 API
 
   - 웹 설치 사이트에서 USB로 설치하고 Wi-Fi를 넣으면 바로 동작합니다 (Improv Serial).
@@ -20,10 +21,6 @@
 #include "apps.h"
 #include "webpage.h"
 #include "improv.h"
-#if ARDUINO_USB_MODE && !ARDUINO_USB_CDC_ON_BOOT
-#include "HWCDC.h"
-#define HAS_USB_SERIAL 1
-#endif
 
 #if __has_include("version.h")
 #include "version.h"   // GitHub Actions 빌드 때 자동 생성
@@ -42,15 +39,12 @@ static const uint32_t REFRESH_MS = 30UL * 60UL * 1000UL;
 static const uint32_t IDLE_HOME_MS = 60UL * 1000UL;
 
 // ---------------- 전역 ----------------
-LGFX lcd;
+Board board;
 LGFX_Sprite* frame = nullptr;   // 화면에 내보내는 합성 버퍼
 LGFX_Sprite* base = nullptr;    // 애니메이션용 바탕
 std::vector<LGFX_Sprite*> pool; // 페이지 캐시
 Preferences prefs;
 ImprovSerial improvUart;
-#ifdef HAS_USB_SERIAL
-ImprovSerial improvUsb;
-#endif
 
 enum PageType { PG_MEAL, PG_NOMEAL };
 struct Page { PageType type; int meal; };
@@ -61,7 +55,7 @@ int curPage = 0, homePage = 0, builtDay = -1;
 // 메뉴에서 여는 앱
 enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS };
 App app = APP_MEAL;
-int homeMinute = -1, lastBright = -1;
+int homeMinute = -1;
 
 // 설정값 (기기에만 저장)
 String cfgCal;                       // 구글 달력 Apps Script 주소
@@ -104,9 +98,6 @@ int statusWday = 1;
 // ---------------- 유틸 ----------------
 static void pumpImprov() {
   improvUart.loop();
-#ifdef HAS_USB_SERIAL
-  improvUsb.loop();
-#endif
 }
 static bool localNow(struct tm& t) {
   time_t now = time(nullptr);
@@ -119,12 +110,8 @@ static int todayDays() {
   if (!localNow(t)) return 0;
   return daysFromCivil(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
 }
-static void presentAll() { frame->pushSprite(&lcd, 0, 0); }
-static void presentRect(int x, int y, int w, int h) {
-  lcd.setClipRect(x, y, w, h);
-  frame->pushSprite(&lcd, 0, 0);
-  lcd.clearClipRect();
-}
+static void presentAll() { board.pushFull((const uint16_t*)frame->getBuffer()); }
+static void presentRect(int x, int y, int w, int h) { board.pushRect((const uint16_t*)frame->getBuffer(), x, y, w, h); }
 static void copyAll(LGFX_Sprite* dst, LGFX_Sprite* src) {
   memcpy(dst->getBuffer(), src->getBuffer(), ui::W * ui::H * 2);
 }
@@ -134,7 +121,7 @@ static void copyRect(LGFX_Sprite* dst, LGFX_Sprite* src, int x, int y, int w, in
   for (int yy = y; yy < y + h; yy++) memcpy(d + yy * ui::W + x, s + yy * ui::W + x, w * 2);
 }
 static LGFX_Sprite* newSprite() {
-  auto* s = new LGFX_Sprite(&lcd);
+  auto* s = new LGFX_Sprite();
   s->setColorDepth(16);
   s->setPsram(true);
   if (!s->createSprite(ui::W, ui::H)) { delete s; return nullptr; }
@@ -287,7 +274,7 @@ static void buildPages() {
   int today = todayDays();
   bool hasToday = !meals.empty() && meals[0].days == today;
   if (!hasToday) pages.push_back({PG_NOMEAL, -1});
-  for (int i = 0; i < (int)meals.size() && pages.size() < 7; i++) pages.push_back({PG_MEAL, i});
+  for (int i = 0; i < (int)meals.size() && pages.size() < 5; i++) pages.push_back({PG_MEAL, i});  // 화면 1장이 768KB라 5장까지
   homePage = 0;
   struct tm t;
   if (hasToday && localNow(t) && (t.tm_hour * 60 + t.tm_min) >= 13 * 60 + 30 && pages.size() > 1) homePage = 1;
@@ -430,7 +417,7 @@ static void refreshNow(bool showSpinner);
 
 static void handleTouch() {
   uint16_t x, y;
-  if (!lcd.getTouch(&x, &y)) return;
+  if (!board.getTouch(&x, &y)) return;
   lastInteract = millis();
   int sx = x, dx = 0, lastX = x, misses = 0;
   uint32_t t0 = millis(), lastMove = millis();
@@ -438,7 +425,7 @@ static void handleTouch() {
   bool dragging = false;
   while (true) {
     pumpImprov();
-    if (lcd.getTouch(&x, &y)) {
+    if (board.getTouch(&x, &y)) {
       misses = 0;
       uint32_t now = millis();
       if ((int)x != lastX) { vel = vel * 0.6f + 0.4f * ((int)x - lastX) / (float)(now - lastMove + 1); lastMove = now; lastX = x; }
@@ -454,7 +441,7 @@ static void handleTouch() {
         presentAll();
       } else if (millis() - t0 > 2000) {
         refreshNow(true);
-        while (lcd.getTouch(&x, &y)) delay(20);
+        while (board.getTouch(&x, &y)) delay(20);
         return;
       }
     } else if (++misses > 3) {
@@ -535,9 +522,6 @@ static void updateClock() {
     ui::drawSmallClock(*frame, t.tm_hour, t.tm_min, th);
     presentRect(ui::CLOCK_X, ui::CLOCK_Y, ui::CLOCK_W, ui::CLOCK_H);
   }
-  // 밤에는 화면을 어둡게
-  int b = (t.tm_hour >= 22 || t.tm_hour < 6) ? 40 : 255;
-  if (b != lastBright) { lcd.setBrightness(b); lastBright = b; }
 }
 
 // ================================================================ 메뉴와 앱
@@ -559,10 +543,10 @@ static std::string dayTitle(int offset) {
 // 손을 뗄 때까지 기다렸다가 '톡' 누른 위치를 돌려줌 (끌었으면 false)
 static bool waitTap(int& tx, int& ty) {
   uint16_t x, y;
-  if (!lcd.getTouch(&x, &y)) return false;
+  if (!board.getTouch(&x, &y)) return false;
   int sx = x, sy = y, lx = x, ly = y, misses = 0;
   while (misses <= 3) {
-    if (lcd.getTouch(&x, &y)) { misses = 0; lx = x; ly = y; }
+    if (board.getTouch(&x, &y)) { misses = 0; lx = x; ly = y; }
     else misses++;
     pumpImprov();
     delay(8);
@@ -669,8 +653,6 @@ static void timerLoop(bool tap, int tx, int ty, bool home) {
     if (tap) {
       tmDone = false;
       tmRemain = tmTotal;
-      lcd.setBrightness(255);
-      lastBright = -1;
       if (home) openApp(APP_HOME);
       else drawTimerFull();
       return;
@@ -678,7 +660,6 @@ static void timerLoop(bool tap, int tx, int ty, bool home) {
     bool blink = ((millis() / 400) % 2) == 0;
     if (blink != tmBlink) {
       tmBlink = blink;
-      lcd.setBrightness(blink ? 255 : 100);
       drawTimerTick(blink);
     }
     return;
@@ -821,10 +802,6 @@ static void pickRun() {
 static void sendOpenUrl(const std::string& url) {
   Serial.print("\n@OPEN ");
   Serial.println(url.c_str());
-#ifdef HAS_USB_SERIAL
-  USBSerial.print("\n@OPEN ");
-  USBSerial.println(url.c_str());
-#endif
 }
 
 // ---------------- 설정 웹페이지 ----------------
@@ -1020,41 +997,26 @@ static void appLoop() {
 // ---------------- setup / loop ----------------
 void setup() {
   Serial.begin(115200);
-#ifdef HAS_USB_SERIAL
-  USBSerial.begin(115200);
-#endif
-  lcd.init();
-  lcd.setBrightness(0);
-  lcd.fillScreen((uint32_t)0x000000u);
+  bool panelOk = board.begin();
 
   frame = newSprite();
   base = newSprite();
-  if (!frame || !base) {
-    lcd.setBrightness(255);
-    lcd.setTextColor((uint32_t)0xFFFFFFu);
-    lcd.drawString("PSRAM error", 20, 20);
-    while (true) delay(1000);
+  if (!panelOk || !frame || !base) {
+    while (true) {
+      Serial.println(panelOk ? "PSRAM error" : "LCD init error");
+      delay(2000);
+    }
   }
   ui::detectByteOrder(*frame);
 
-  for (ImprovSerial* imp : {&improvUart
-#ifdef HAS_USB_SERIAL
-                            , &improvUsb
-#endif
-       }) {
-    imp->fwVersion = FW_VERSION;
-    imp->onWifi = onImprovWifi;
-    imp->isConnected = []() { return WiFi.status() == WL_CONNECTED; };
-  }
+  improvUart.fwVersion = FW_VERSION;
+  improvUart.onWifi = onImprovWifi;
+  improvUart.isConnected = []() { return WiFi.status() == WL_CONNECTED; };
   improvUart.begin(&Serial);
-#ifdef HAS_USB_SERIAL
-  improvUsb.begin(&USBSerial);
-#endif
 
   statusWday = 1;
   showStatus(ui::ICON_BOWL, "황남초 급식", "오늘은 뭐 먹지?");
-  for (int b = 0; b <= 255; b += 15) { lcd.setBrightness(b); delay(12); }
-  lcd.setBrightness(255);
+  board.backlight(true);
 
   configTzTime("KST-9", "pool.ntp.org", "time.google.com", "kr.pool.ntp.org");
   prefs.begin("meal", false);

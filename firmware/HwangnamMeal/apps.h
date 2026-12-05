@@ -30,7 +30,7 @@ inline void homeButton(Spr& s) {
 inline void appHeader(Spr& s, const Theme& th, const std::string& title, const std::string& right) {
   homeButton(s);
   text(s, FONT_TITLE, title, 74, 40, WHITE, TD::middle_left, 0.8f);
-  if (!right.empty()) text(s, FONT_SMALL, right, 458, 40, th.accent2, TD::middle_right);
+  if (!right.empty()) text(s, FONT_SMALL, right, W - 22, 40, th.accent2, TD::middle_right);
 }
 
 // 사용자가 넣은 글자(이름 등)를 크게 — 작은 글자를 부드럽게 확대
@@ -158,7 +158,7 @@ inline void tileIcon(Spr& s, TileKind kind, int cx, int cy, int r) {
 }
 
 // ============================================================ 메뉴(홈)
-static constexpr int TILE_W = 140, TILE_H = 168, TILE_GAP = 14, TILE_X = 16, TILE_Y = 112;
+static constexpr int TILE_W = 244, TILE_H = 168, TILE_GAP = 14, TILE_X = 20, TILE_Y = 112;
 inline Btn tileRect(int i) {
   return {TILE_X + (i % 3) * (TILE_W + TILE_GAP), TILE_Y + (i / 3) * (TILE_H + TILE_GAP), TILE_W, TILE_H};
 }
@@ -170,7 +170,7 @@ inline void renderHome(Spr& s, int wday, const std::string& date, int hh, int mm
   if (hh >= 0) {
     char b[16];
     snprintf(b, sizeof b, "%02d:%02d", hh % 100, mm % 100);
-    text(s, FONT_TITLE, b, 458, 76, th.accent2, TD::middle_right, 0.9f);
+    text(s, FONT_TITLE, b, W - 22, 76, th.accent2, TD::middle_right, 0.9f);
   }
   static const char* NAMES[6] = {"급식", "오늘 일정", "타이머", "발표 뽑기", "바로가기", "설정"};
   static const TileKind KINDS[6] = {TILE_MEAL, TILE_SCHED, TILE_TIMER, TILE_PICK, TILE_LINKS, TILE_SETTINGS};
@@ -185,17 +185,17 @@ inline void renderHome(Spr& s, int wday, const std::string& date, int hh, int mm
 }
 
 // ============================================================ 타이머
-static constexpr int TM_CX = 240, TM_CY = 200, TM_R = 140, TM_T = 14;
-static constexpr Btn TM_AREA = {84, 44, 312, 312};
-static constexpr Btn TM_PRESET[4] = {{22, 370, 100, 42}, {134, 370, 100, 42}, {246, 370, 100, 42}, {358, 370, 100, 42}};
+static constexpr int TM_CX = 250, TM_CY = 258, TM_R = 160, TM_T = 16;
+static constexpr Btn TM_AREA = {70, 78, 360, 360};
+static constexpr Btn TM_PRESET[4] = {{470, 84, 148, 62}, {632, 84, 148, 62}, {470, 158, 148, 62}, {632, 158, 148, 62}};
 static constexpr int TM_PRESET_MIN[4] = {1, 3, 5, 10};
-static constexpr Btn TM_MINUS = {18, 422, 90, 48}, TM_START = {116, 422, 150, 48}, TM_PLUS = {274, 422, 90, 48}, TM_RESET = {372, 422, 90, 48};
+static constexpr Btn TM_START = {470, 240, 310, 92}, TM_MINUS = {470, 352, 96, 64}, TM_PLUS = {577, 352, 96, 64}, TM_RESET = {684, 352, 96, 64};
 
 inline void renderTimer(Spr& s, int wday, bool running, bool done, int presetMin) {
   const Theme& th = themeFor(wday);
   drawBackground(s, th, 777u);
   appHeader(s, th, "타이머", "");
-  glow(s, TM_CX, TM_CY, 190, th.accent, 40);
+  glow(s, TM_CX, TM_CY, 210, th.accent, 40);
   static const char* PL[4] = {"1분", "3분", "5분", "10분"};
   for (int i = 0; i < 4; i++) {
     bool sel = (TM_PRESET_MIN[i] == presetMin);
@@ -205,7 +205,7 @@ inline void renderTimer(Spr& s, int wday, bool running, bool done, int presetMin
   button(s, TM_MINUS, "-1분", FONT_LABEL, WHITE, 40, WHITE);
   button(s, TM_PLUS, "+1분", FONT_LABEL, WHITE, 40, WHITE);
   button(s, TM_RESET, "초기화", FONT_LABEL, WHITE, 40, WHITE);
-  button(s, TM_START, done ? "확인" : (running ? "일시정지" : "시작"), FONT_LABEL, th.accent, 255, th.bottom, 1.1f);
+  button(s, TM_START, done ? "확인" : (running ? "일시정지" : "시작"), FONT_TITLE, th.accent, 255, th.bottom, 0.9f);
 }
 // 남은 시간 고리와 숫자 (TM_AREA 안에만 그림)
 inline void drawTimerDynamic(Spr& s, int wday, uint32_t remainMs, uint32_t totalMs, bool running, bool done, bool blink) {
@@ -222,20 +222,20 @@ inline void drawTimerDynamic(Spr& s, int wday, uint32_t remainMs, uint32_t total
   char b[12];
   snprintf(b, sizeof b, "%02u:%02u", (unsigned)(sec / 60), (unsigned)(sec % 60));
   int w = textW(s, FONT_CLOCK, b);
-  float sc = w > 232 ? 232.f / w : 1.f;
+  float sc = w > 280 ? 280.f / w : 1.f;
   text(s, FONT_CLOCK, b, TM_CX, TM_CY - 2, (done && blink) ? 0xFF8A8Au : WHITE, TD::middle_center, sc);
   const char* st = done ? "시간 끝!" : (running ? "진행 중" : (remainMs < totalMs ? "일시정지" : "준비"));
-  text(s, FONT_LABEL, st, TM_CX, TM_CY + 62, done ? WHITE : mix(WHITE, th.bottom, 0.3f), TD::middle_center);
+  text(s, FONT_LABEL, st, TM_CX, TM_CY + 72, done ? WHITE : mix(WHITE, th.bottom, 0.3f), TD::middle_center);
 }
 
 // ============================================================ 오늘 일정
-static constexpr Btn SC_TOGGLE = {150, 424, 180, 46};
+static constexpr Btn SC_TOGGLE = {310, 424, 180, 46};
 inline void renderSchedule(Spr& s, int wday, bool tomorrow, const std::string& date, const std::vector<Event>& ev,
                            const std::string& message, int nowMin) {
   const Theme& th = themeFor(wday);
   drawBackground(s, th, 1357u);
   appHeader(s, th, tomorrow ? "내일 일정" : "오늘 일정", date);
-  const int cx = 16, cy = 78, cw = 448, ch = 334;
+  const int cx = 16, cy = 78, cw = W - 32, ch = 334;
   glassCard(s, cx, cy, cw, ch, 24);
   if (!message.empty()) {
     int lines = 1;
@@ -265,7 +265,7 @@ inline void renderSchedule(Spr& s, int wday, bool tomorrow, const std::string& d
       uint32_t hcol = past ? mix(th.accent2, th.bottom, 0.5f) : th.accent2;
       text(s, FONT_LABEL, e.allDay ? std::string("종일") : e.start, cx + 28, my + 1, hcol, TD::middle_left);
       std::string t = e.title;
-      float sc = fitText(s, FONT_MENU, t, (int)(326 / 0.85f), 0.8f) * 0.85f;
+      float sc = fitText(s, FONT_MENU, t, (int)((cw - 132) / 0.85f), 0.8f) * 0.85f;
       text(s, FONT_MENU, t, cx + 104, my + 1, tcol, TD::middle_left, sc);
     }
     if (n > show) {
@@ -278,8 +278,8 @@ inline void renderSchedule(Spr& s, int wday, bool tomorrow, const std::string& d
 }
 
 // ============================================================ 발표 뽑기
-static constexpr Btn PK_CARD = {16, 78, 448, 268}, PK_INNER = {26, 88, 428, 248};
-static constexpr Btn PK_GO = {16, 360, 300, 104}, PK_RESET = {328, 360, 136, 48}, PK_MODE = {328, 416, 136, 48};
+static constexpr Btn PK_CARD = {16, 78, 480, 386}, PK_INNER = {26, 88, 460, 366};
+static constexpr Btn PK_GO = {512, 78, 272, 222}, PK_RESET = {512, 314, 272, 68}, PK_MODE = {512, 396, 272, 68};
 
 inline void renderPicker(Spr& s, int wday, int remain, int total, bool noRepeat) {
   const Theme& th = themeFor(wday);
@@ -297,20 +297,20 @@ inline void renderPicker(Spr& s, int wday, int remain, int total, bool noRepeat)
 // 결과 (PK_INNER 안에만 그림). number<=0 이면 안내 문구
 inline void drawPickResult(Spr& s, int wday, int number, const std::string& name, bool final, bool allDone) {
   const Theme& th = themeFor(wday);
-  const int cx = W / 2, cy = PK_INNER.y + PK_INNER.h / 2;
+  const int cx = PK_INNER.x + PK_INNER.w / 2, cy = PK_INNER.y + PK_INNER.h / 2;
   if (number <= 0) {
     if (allDone) multiline(s, FONT_MENU, "모두 발표했어요!\n다시 섞기를 눌러 주세요", cx, cy - 18, 38, WHITE);
     else text(s, FONT_TITLE, "누가 발표할까요?", cx, cy, WHITE, TD::middle_center);
     return;
   }
-  if (final) glow(s, cx, cy, 120, th.accent, 90);
+  if (final) glow(s, cx, cy, 150, th.accent, 90);
   uint32_t col = final ? WHITE : mix(WHITE, th.bottom, 0.35f);
   char b[12];
   snprintf(b, sizeof b, "%d", number);
   if (!name.empty()) {
     std::string lab = std::string(b) + "번";
-    text(s, FONT_LABEL, lab, cx, PK_INNER.y + 44, final ? th.accent2 : col, TD::middle_center);
-    bigText(s, FONT_MENU, name, cx, cy + 16, 2.6f, col, PK_INNER.w - 30);
+    text(s, FONT_TITLE, lab, cx, PK_INNER.y + 70, final ? th.accent2 : col, TD::middle_center);
+    bigText(s, FONT_MENU, name, cx, cy + 24, 2.8f, col, PK_INNER.w - 30);
   } else {
     int nw = textW(s, FONT_CLOCK, b), bw = textW(s, FONT_TITLE, "번");
     int x = cx - (nw + 10 + bw) / 2;
@@ -320,7 +320,7 @@ inline void drawPickResult(Spr& s, int wday, int number, const std::string& name
 }
 
 // ============================================================ 바로가기 (QR)
-inline Btn linkRect(int i) { return {16 + (i % 2) * 232, 78 + (i / 2) * 116, 216, 104}; }
+inline Btn linkRect(int i) { return {20 + (i % 3) * 258, 84 + (i / 3) * 164, 244, 150}; }
 inline std::string domainOf(const std::string& url) {
   size_t a = url.find("://");
   a = (a == std::string::npos) ? 0 : a + 3;
@@ -334,7 +334,7 @@ inline void renderLinks(Spr& s, int wday, const std::vector<Link>& links) {
   drawBackground(s, th, 9753u);
   appHeader(s, th, "바로가기", "");
   if (links.empty()) {
-    glassCard(s, 16, 78, 448, 334, 24);
+    glassCard(s, 16, 78, W - 32, 334, 24);
     multiline(s, FONT_LABEL, "등록된 바로가기가 없어요\n설정 메뉴에서 추가해 주세요", W / 2, 230, 30, WHITE);
   }
   for (int i = 0; i < (int)links.size() && i < 6; i++) {
@@ -343,10 +343,10 @@ inline void renderLinks(Spr& s, int wday, const std::vector<Link>& links) {
     strokeRoundRect(s, b.x, b.y, b.w, b.h, 20, WHITE, 110, 30);
     std::string nm = links[i].name;
     float sc = fitText(s, FONT_MENU, nm, b.w - 32, 0.72f);
-    text(s, FONT_MENU, nm, b.x + b.w / 2, b.y + 40, WHITE, TD::middle_center, sc);
+    text(s, FONT_MENU, nm, b.x + b.w / 2, b.y + 60, WHITE, TD::middle_center, sc);
     std::string d = domainOf(links[i].url);
     float ds = fitText(s, FONT_SMALL, d, b.w - 28, 0.8f);
-    text(s, FONT_SMALL, d, b.x + b.w / 2, b.y + 76, th.accent2, TD::middle_center, ds);
+    text(s, FONT_SMALL, d, b.x + b.w / 2, b.y + 104, th.accent2, TD::middle_center, ds);
   }
   text(s, FONT_SMALL, "누르면 USB로 연결된 PC에서 열리고 QR 코드도 나와요", W / 2, 446, mix(WHITE, th.bottom, 0.3f), TD::middle_center);
 }
@@ -358,15 +358,16 @@ inline void qrBox(Spr& s, const std::string& url, int x, int y, int size) {
 inline void renderQR(Spr& s, int wday, const Link& l) {
   const Theme& th = themeFor(wday);
   drawBackground(s, th, 8642u);
-  qrBox(s, l.url, 90, 30, 300);
+  qrBox(s, l.url, 56, 70, 340);
+  const int cx = 600;
   std::string nm = l.name;
-  float sc = fitText(s, FONT_MENU, nm, 430, 0.72f);
-  text(s, FONT_MENU, nm, W / 2, 366, WHITE, TD::middle_center, sc);
+  float sc = fitText(s, FONT_MENU, nm, 350, 0.72f);
+  text(s, FONT_MENU, nm, cx, 170, WHITE, TD::middle_center, sc);
   std::string u = l.url;
-  float us = fitText(s, FONT_SMALL, u, 440, 0.8f);
-  text(s, FONT_SMALL, u, W / 2, 400, th.accent2, TD::middle_center, us);
-  text(s, FONT_SMALL, "PC에 열기 신호를 보냈어요 · 휴대폰은 QR을 찍어 주세요", W / 2, 432, mix(WHITE, th.bottom, 0.2f), TD::middle_center);
-  text(s, FONT_SMALL, "화면을 누르면 돌아가요", W / 2, 458, mix(WHITE, th.bottom, 0.45f), TD::middle_center);
+  float us = fitText(s, FONT_SMALL, u, 350, 0.8f);
+  text(s, FONT_SMALL, u, cx, 210, th.accent2, TD::middle_center, us);
+  multiline(s, FONT_LABEL, "PC에 열기 신호를 보냈어요\n휴대폰은 QR을 찍어 주세요", cx, 276, 32, WHITE);
+  text(s, FONT_SMALL, "화면을 누르면 돌아가요", cx, 380, mix(WHITE, th.bottom, 0.45f), TD::middle_center);
 }
 
 // ============================================================ 설정
@@ -376,26 +377,26 @@ inline void renderSettings(Spr& s, int wday, bool online, const std::string& ssi
   drawBackground(s, th, 1122u);
   appHeader(s, th, "설정", std::string("펌웨어 v") + version);
   if (!online) {
-    glassCard(s, 16, 78, 448, 334, 24);
+    glassCard(s, 16, 78, W - 32, 334, 24);
     multiline(s, FONT_LABEL, "Wi-Fi에 연결되어 있지 않아요\n설치 사이트에서 Wi-Fi를 먼저 연결해 주세요", W / 2, 230, 30, WHITE);
     return;
   }
-  qrBox(s, addr, 24, 84, 200);
-  const int x = 244;
+  qrBox(s, addr, 32, 92, 224);
+  const int x = 296;
   text(s, FONT_SMALL, "설정 페이지 주소", x, 100, th.accent2, TD::middle_left);
   std::string a = addr;
-  float as = fitText(s, FONT_LABEL, a, 220, 0.7f);
+  float as = fitText(s, FONT_LABEL, a, 460, 0.7f);
   text(s, FONT_LABEL, a, x, 128, WHITE, TD::middle_left, as);
   text(s, FONT_SMALL, "비밀번호", x, 172, th.accent2, TD::middle_left);
   text(s, FONT_TITLE, pin, x, 208, WHITE, TD::middle_left);
   text(s, FONT_SMALL, "연결된 Wi-Fi", x, 250, th.accent2, TD::middle_left);
   std::string w = ssid;
-  float ws = fitText(s, FONT_MENU, w, (int)(220 / 0.75f), 0.75f) * 0.75f;
+  float ws = fitText(s, FONT_MENU, w, (int)(460 / 0.75f), 0.75f) * 0.75f;
   text(s, FONT_MENU, w, x, 276, WHITE, TD::middle_left, ws);
-  glassCard(s, 16, 308, 448, 150, 22);
+  glassCard(s, 16, 336, W - 32, 128, 22);
   multiline(s, FONT_SMALL,
             "같은 Wi-Fi에 연결한 휴대폰이나 PC로 QR을 찍거나\n주소를 입력하고, 화면의 비밀번호를 넣어 주세요\n달력 주소 · 학생 명단 · 바로가기를 넣을 수 있어요\n이 화면이 켜져 있는 동안에만 접속할 수 있어요",
-            W / 2, 344, 26, WHITE);
+            W / 2, 362, 26, WHITE);
 }
 
 }  // namespace ui

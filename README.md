@@ -1,6 +1,6 @@
 # 황남초 급식 디스플레이 🍚
 
-ESP32-S3 4인치 86박스 터치 디스플레이(ESP32-4848S040, ST7701S 480×480 + GT911, N16R8)에
+Waveshare ESP32-S3-Touch-LCD-7(7인치 800×480, GT911 터치, N16R8)에
 황남초등학교 급식을 NEIS에서 받아 화려하게 보여 주는 펌웨어와, **브라우저에서 USB로 바로 설치하는 웹사이트**입니다.
 
 - 설치 사이트: GitHub Pages (`https://<계정>.github.io/<저장소>/`) — 크롬/엣지(PC)
@@ -32,11 +32,15 @@ ESP32-S3 4인치 86박스 터치 디스플레이(ESP32-4848S040, ST7701S 480×48
 
 ## 직접 빌드 (arduino-cli)
 ```bash
-arduino-cli core install esp32:esp32@2.0.17
-arduino-cli lib install "LovyanGFX@1.1.16" "ArduinoJson@7.2.1"
+arduino-cli core install esp32:esp32@3.2.1
+arduino-cli lib install "LovyanGFX@1.2.7" "ArduinoJson@7.2.1"
 arduino-cli compile --fqbn esp32:esp32:esp32s3:PSRAM=opi,FlashMode=qio,FlashSize=16M \
   --build-property upload.maximum_size=8388608 firmware/HwangnamMeal
 ```
 펌웨어가 3MB를 넘어 `partitions.csv`(앱 8MB)를 사용합니다.
 
 데이터: NEIS 교육정보 개방 포털 · 글꼴: Pretendard (SIL OFL 1.1)
+
+## 화면 흔들림 방지
+RGB 방식 화면은 Wi-Fi·PSRAM 접근과 겹치면 좌우로 흔들릴 수 있어, `board.h`에서 ESP-IDF RGB 패널 드라이버를 바운스 버퍼 방식으로 직접 씁니다(arduino-esp32 3.x 필요). 그리기는 LovyanGFX 스프라이트만 사용합니다.
+PC와는 보드의 **UART** USB-C 단자로 연결합니다(설치, Wi-Fi 설정, 바로가기 열기).

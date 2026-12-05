@@ -18,7 +18,7 @@ class ImprovSerial {
   const char* fwName = "HwangnamMeal";
   const char* fwVersion = "1.0.0";
   const char* chip = "ESP32-S3";
-  const char* deviceName = "Hwangnam Meal Display";
+  const char* deviceName = "Hwangnam Meal Display 7";
 
   void begin(Stream* s) { io_ = s; }
   void loop() {
