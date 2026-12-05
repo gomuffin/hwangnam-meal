@@ -1317,26 +1317,22 @@ static bool fetchWeather(String& err) {
   JsonArray ht = doc["hourly"]["time"];
   JsonArray tt = doc["hourly"]["temperature_2m"], th = doc["hourly"]["relative_humidity_2m"];
   JsonArray tp = doc["hourly"]["precipitation_probability"], tc = doc["hourly"]["weather_code"];
-  int start = 0;
-  for (size_t i = 0; i < ht.size(); i++) {
-    const char* t = ht[i] | "";
-    if (strncmp(t, ct, 13) == 0) { start = (int)i; break; }
-  }
-  for (size_t i = start; i < ht.size() && d.hours.size() < 24; i++) {
+  d.hourFetch = d.hourNow;
+  for (size_t i = 0; i < ht.size() && d.all.size() < 48; i++) {
     const char* t = ht[i] | "";
     ui::WxHour h;
+    h.key = strlen(t) >= 10 ? atoi(t) * 10000 + atoi(t + 5) * 100 + atoi(t + 8) : 0;
     h.hour = strlen(t) >= 13 ? atoi(t + 11) : 0;
-    h.day = strncmp(t, ct, 10) == 0 ? 0 : 1;
     h.temp = tt[i] | 0.0f;
     h.hum = th[i] | 0;
     h.pop = tp[i] | 0;
     h.code = tc[i] | 0;
-    d.hours.push_back(h);
+    d.all.push_back(h);
   }
   d.tmax = doc["daily"]["temperature_2m_max"][0] | 0.0f;
   d.tmin = doc["daily"]["temperature_2m_min"][0] | 0.0f;
   d.popMax = doc["daily"]["precipitation_probability_max"][0] | 0;
-  if (d.hours.empty()) { err = "날씨 자료가 비어 있어요"; return false; }
+  if (d.all.empty()) { err = "날씨 자료가 비어 있어요"; return false; }
   wx = d;
   return true;
 }
@@ -1348,8 +1344,35 @@ static std::string wxStamp() {
   else snprintf(b, sizeof b, "%u분 전", (unsigned)ago);
   return std::string(b);
 }
+// 지금 시각(시)부터 24시간만 골라서 보여줌 — 시간이 지나면 자동으로 앞부분이 사라짐
+static ui::WxData wxView() {
+  ui::WxData v = wx;
+  v.hours.clear();
+  struct tm t;
+  if (v.all.empty() || !localNow(t)) return v;
+  int key = (t.tm_year + 1900) * 10000 + (t.tm_mon + 1) * 100 + t.tm_mday;
+  int start = -1;
+  for (size_t i = 0; i < v.all.size(); i++)
+    if (v.all[i].key == key && v.all[i].hour == t.tm_hour) { start = (int)i; break; }
+  if (start < 0) start = (v.all[0].key > key) ? 0 : (int)v.all.size() - 1;
+  for (size_t i = start; i < v.all.size() && v.hours.size() < 24; i++) {
+    ui::WxHour h = v.all[i];
+    h.day = h.key == key ? 0 : 1;
+    v.hours.push_back(h);
+  }
+  v.hourNow = t.tm_hour;
+  if (t.tm_hour != v.hourFetch && !v.hours.empty()) {  // 받은 지 시간이 지났으면 지금 시각의 예보 값을 보여줌
+    v.temp = v.hours[0].temp;
+    v.hum = v.hours[0].hum;
+    v.code = v.hours[0].code;
+  }
+  return v;
+}
+static int wxShownHour = -1;
 static void drawWeather(const std::string& msg) {
-  ui::renderWeather(*frame, nowWday(), wx, wxPage, msg, wxStamp());
+  ui::WxData v = wxView();
+  wxShownHour = v.hourNow;
+  ui::renderWeather(*frame, nowWday(), v, wxPage, msg, wxStamp());
   presentAll();
 }
 static void loadWeather() {
@@ -1878,10 +1901,17 @@ static void appLoop() {
     }
     case APP_WEATHER: {
       if (home) { openApp(APP_HOME); break; }
-      int pagesN = ui::wxPages(wx);
+      int pagesN = ui::wxPages(wxView());
       if (tap && pagesN > 1 && ui::hit(ui::WX_NEXT, tx, ty)) { wxPage = (wxPage + 1) % pagesN; drawWeather(""); break; }
       if (tap && pagesN > 1 && ui::hit(ui::WX_PREV, tx, ty)) { wxPage = (wxPage + pagesN - 1) % pagesN; drawWeather(""); break; }
       if (tap) { wxAt = millis() - 16UL * 60000UL; loadWeather(); break; }  // 아무 곳이나 누르면 새로 받기
+      {  // 시각(시)이 바뀌면 시간대별 표를 자동으로 새로 그림, 오래되면 새로 받음
+        struct tm tn;
+        if (wxOk && localNow(tn) && tn.tm_hour != wxShownHour) {
+          if (millis() - wxAt > 30UL * 60000UL) loadWeather();
+          else drawWeather("");
+        }
+      }
       if (idle > 300000UL) goMeal();
       break;
     }

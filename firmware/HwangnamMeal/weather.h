@@ -6,12 +6,14 @@
 
 namespace ui {
 
-struct WxHour { int hour = 0, day = 0, hum = 0, pop = 0, code = 0; float temp = 0; };
+struct WxHour { int key = 0, hour = 0, day = 0, hum = 0, pop = 0, code = 0; float temp = 0; };
 struct WxData {
   std::string place;
   float temp = 0, feels = 0, wind = 0, tmax = 0, tmin = 0;
   int hum = 0, code = 0, popMax = 0, hourNow = 12;
-  std::vector<WxHour> hours;  // 지금 시각부터 24시간
+  std::vector<WxHour> hours;  // 화면에 보이는 시간대(지금 시각부터 24시간)
+  std::vector<WxHour> all;    // 받아 온 전체 시간대(오늘 0시부터 이틀치)
+  int hourFetch = -1;         // 자료를 받은 시각(시)
 };
 
 enum WxKind { WX_SUN, WX_MOON, WX_PARTLY, WX_CLOUD, WX_FOG, WX_RAIN, WX_SNOW, WX_STORM };
