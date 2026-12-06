@@ -10,6 +10,7 @@
 */
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp_wifi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <Preferences.h>
@@ -631,6 +632,8 @@ static uint32_t frNextAt = 0, frMoodAt = 0;
 static int cfgRemCode = 1234;  // 무선 리모컨 코드(0=끔)
 static volatile uint32_t remRxAll = 0, remRxOk = 0, remRxAt = 0;
 static volatile uint16_t remLastCode = 0;
+static volatile uint8_t wfLastReason = 0;
+static volatile uint16_t wfDrops = 0;
 static int cfgStart = 0;  // 첫 화면: 0 급식, 1 메뉴, 2 시계, 3 날씨, 4 사진 액자, 5 버디, 6 한마디
 static int cfgBuddy = 5;  // 대기 화면(데스크 버디)이 나타나기까지 분(0=사용 안 함)
 static int cfgFrInt = 10, cfgFrAuto = 0, cfgNightS = 21, cfgNightE = 6, cfgMood = 0, cfgMoodLv = 3;
@@ -1802,8 +1805,8 @@ static void handlePhotos() {  // 예전 주소는 설정 페이지의 [액자] �
 static void handleRemoteInfo() {  // 설정 페이지에서 리모컨 신호가 들어오는지 확인용
   if (!pinOk()) { server.send(403, "text/plain", "pin"); return; }
   char b[160];
-  snprintf(b, sizeof b, "{\"all\":%u,\"ok\":%u,\"code\":%u,\"age\":%d,\"ch\":%d,\"my\":%d}", (unsigned)remRxAll, (unsigned)remRxOk, (unsigned)remLastCode,
-           remRxAt ? (int)((millis() - remRxAt) / 1000UL) : -1, (int)WiFi.channel(), cfgRemCode);
+  snprintf(b, sizeof b, "{\"all\":%u,\"ok\":%u,\"code\":%u,\"age\":%d,\"ch\":%d,\"my\":%d,\"wd\":%u,\"wr\":%u,\"rssi\":%d}", (unsigned)remRxAll, (unsigned)remRxOk, (unsigned)remLastCode,
+           remRxAt ? (int)((millis() - remRxAt) / 1000UL) : -1, (int)WiFi.channel(), cfgRemCode, (unsigned)wfDrops, (unsigned)wfLastReason, (int)WiFi.RSSI());
   server.send(200, "application/json", b);
 }
 static void handlePhotoList() {
@@ -2248,6 +2251,9 @@ static void handleRemoteKey(int k) {
   }
 }
 // 한 번 정한 Wi-Fi는 끊기면 화면 변화 없이 조용히 다시 연결함
+static void onWifiEvent(arduino_event_id_t ev, arduino_event_info_t info) {
+  if (ev == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) { wfLastReason = info.wifi_sta_disconnected.reason; wfDrops++; }
+}
 static void wifiKeeper() {
   static uint32_t downSince = 0, lastTry = 0;
   static int tries = 0;
@@ -2323,6 +2329,8 @@ void setup() {
   wifiPass = prefs.getString("pass", FALLBACK_PASS);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
+  WiFi.onEvent(onWifiEvent);
+  esp_wifi_set_inactive_time(WIFI_IF_STA, 60);  // 신호 확인이 잠깐 늦어도 쉽게 끊지 않음
   WiFi.setSleep(false);  // 절전 모드를 꺼서 연결이 끊기는 일을 줄임
   remoteInit();
 

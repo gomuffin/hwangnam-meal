@@ -138,6 +138,7 @@ static const char PAGE_FORM[] = R"HTML(<header class="top"><div class="brand"><b
 <div class="card"><h2>🎮 무선 리모컨</h2>
 <p class="hint">ESP32-C3 리모컨 버튼으로 이 디스플레이를 조작합니다. 리모컨 스케치에 적은 <b>같은 4자리 숫자</b>를 넣으세요. 교실마다 다른 숫자를 쓰면 섞이지 않아요. 0이면 사용하지 않습니다.</p>
 <input name="rk" id="rk" type="number" min="0" max="9999" inputmode="numeric">
+<div class="hint" id="wstat" style="margin-bottom:6px"></div>
 <div class="hint" id="rstat" style="margin-top:10px">수신 상태를 확인하는 중…</div></div>
 <div class="card"><h2>🖥️ 화면</h2>
 <div class="tg" style="border-top:0;margin-top:0;padding-top:4px"><div><b>화면 신호 반전</b><small>화면에 작은 점이 자글자글 반짝일 때만 켜 보세요. 저장하면 디스플레이가 다시 켜집니다.</small></div><label class="sw"><input type="checkbox" name="inv" id="inv"><i></i></label></div></div>
@@ -283,6 +284,7 @@ async function rinfo() {
   if (!document.getElementById('s-screen').classList.contains('on')) return;
   try {
     const r = await (await fetch('/rinfo' + q)).json(), e = $('rstat');
+    $('wstat').innerHTML = '신호 세기 ' + r.rssi + ' dBm · 끊김 ' + r.wd + '회' + (r.wd ? ' (마지막 사유 ' + r.wr + ')' : '');
     if (!r.all) e.innerHTML = '아직 리모컨 신호를 받지 못했어요. (디스플레이 Wi-Fi 채널 ' + r.ch + ') 리모컨 버튼을 눌러 보세요.';
     else if (!r.ok) e.innerHTML = '신호는 오지만 <b style="color:var(--bad)">코드가 달라요</b>. 리모컨 코드 ' + r.code + ' ↔ 여기 ' + r.my + '. 같은 숫자로 맞춰 주세요.';
     else e.innerHTML = '<b style="color:var(--ok)">리모컨 연결됨</b> · ' + r.ok + '번 받음 · 마지막 신호 ' + r.age + '초 전';
