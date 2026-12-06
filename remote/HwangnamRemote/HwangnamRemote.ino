@@ -15,6 +15,7 @@
 
 #if !ARDUINO_USB_CDC_ON_BOOT && defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 1
 #include "HWCDC.h"
+extern HWCDC HWCDCSerial;
 #define HAS_USBSER 1  // 내장 USB 단자(HWCDC)도 함께 듣기
 #endif
 
