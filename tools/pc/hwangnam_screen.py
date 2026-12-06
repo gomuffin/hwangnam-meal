@@ -1,10 +1,36 @@
 # 황남초 화면 보내기 — PC 화면을 ESP32 터치 디스플레이로 보냅니다.
-import io, socket, struct, threading, time, tkinter as tk
+import io, os, shutil, socket, struct, subprocess, threading, time, webbrowser, tkinter as tk
 from tkinter import ttk, messagebox
 import mss
 from PIL import Image
 
 PORT, DPORT = 8765, 8766
+try:
+    import ctypes
+    ctypes.windll.shcore.SetProcessDpiAwareness(2)  # 화면 좌표가 실제 픽셀과 맞도록
+except Exception:
+    pass
+
+
+def open_site(url, w, h):
+    """사이트를 앱 창(주소창 없는 창)으로 열고, 그 창이 놓일 영역을 돌려줌"""
+    if not url.startswith("http"):
+        url = "https://" + url
+    sc = 2 if w == h else 1.6
+    ww, wh = int(min(w * sc, 1280)), int(min(h * sc, 1280))
+    if w != h:
+        wh = int(ww * h / w)
+    cands = [shutil.which("msedge"), shutil.which("chrome"),
+             r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+             r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+             r"C:\Program Files\Google\Chrome\Application\chrome.exe"]
+    for c in cands:
+        if c and os.path.exists(c):
+            subprocess.Popen([c, f"--app={url}", "--window-position=0,0", f"--window-size={ww},{wh}",
+                              "--user-data-dir=" + os.path.join(os.environ.get("TEMP", "."), "hwangnam_screen_profile")])
+            return {"left": 0, "top": 0, "width": ww, "height": wh}
+    webbrowser.open(url)
+    return None
 
 
 def discover(timeout=1.5):
@@ -33,7 +59,7 @@ class App:
     def __init__(self, root):
         self.root = root
         root.title("황남초 화면 보내기")
-        root.geometry("420x330")
+        root.geometry("440x420")
         f = ttk.Frame(root, padding=14)
         f.pack(fill="both", expand=True)
         self.dev = {}
@@ -66,10 +92,14 @@ class App:
         self.q = tk.Scale(f, from_=30, to=90, orient="horizontal")
         self.q.set(65)
         self.q.grid(row=5, column=1, columnspan=2, sticky="we", padx=6)
+        ttk.Label(f, text="웹사이트").grid(row=6, column=0, sticky="w")
+        self.url = ttk.Entry(f)
+        self.url.grid(row=6, column=1, columnspan=2, sticky="we", padx=6)
+        ttk.Label(f, text="주소를 적으면 그 사이트를 열어서 보내요 (비우면 위에서 고른 화면)", foreground="#666").grid(row=7, column=0, columnspan=3, sticky="w")
         self.btn = ttk.Button(f, text="보내기 시작", command=self.toggle)
-        self.btn.grid(row=6, column=0, columnspan=3, pady=12, sticky="we")
+        self.btn.grid(row=8, column=0, columnspan=3, pady=12, sticky="we")
         self.st = ttk.Label(f, text="디스플레이 메뉴에서 'PC화면'을 먼저 여세요.")
-        self.st.grid(row=7, column=0, columnspan=3, sticky="w")
+        self.st.grid(row=9, column=0, columnspan=3, sticky="w")
         f.columnconfigure(1, weight=1)
         self.run = False
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -95,6 +125,11 @@ class App:
             messagebox.showinfo("안내", "디스플레이 주소를 입력하거나 [찾기]를 누르세요.")
             return
         size = self.dev.get(ip, (480, 480))
+        self.site_area = None
+        if self.url.get().strip():
+            self.site_area = open_site(self.url.get().strip(), *size)
+            if self.site_area:
+                time.sleep(2.5)  # 창이 뜰 때까지 잠깐 기다림
         self.run = True
         self.btn["text"] = "멈추기"
         threading.Thread(target=self.worker, args=(ip, size), daemon=True).start()
@@ -123,7 +158,7 @@ class App:
             with mss.mss() as m:
                 while self.run:
                     ts = time.time()
-                    box = self.mons[idx] if idx < len(self.mons) else (area or self.mons[0])
+                    box = self.site_area or (self.mons[idx] if idx < len(self.mons) else (area or self.mons[0]))
                     shot = m.grab(box)
                     im = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
                     if fit == 2:
