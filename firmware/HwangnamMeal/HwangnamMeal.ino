@@ -2095,6 +2095,28 @@ static void handleRemoteKey(int k) {
     default: break;
   }
 }
+// 한 번 정한 Wi-Fi는 끊기면 화면 변화 없이 조용히 다시 연결함
+static void wifiKeeper() {
+  static uint32_t downSince = 0, lastTry = 0;
+  static int tries = 0;
+  if (wifiSsid.length() == 0 || state == ST_CONNECTING || state == ST_BOOT || app == APP_WIFI) { downSince = 0; return; }
+  if (WiFi.status() == WL_CONNECTED) {
+    if (downSince) { downSince = 0; tries = 0; WiFi.setSleep(false); }
+    return;
+  }
+  uint32_t now = millis();
+  if (!downSince) { downSince = now; lastTry = now; tries = 0; return; }
+  if (now - downSince < 6000 || now - lastTry < 10000) return;
+  lastTry = now;
+  if (tries++ % 3 == 2) {  // 가볍게 안 되면 연결을 완전히 새로 맺음
+    WiFi.disconnect(false, false);
+    delay(50);
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
+  } else {
+    WiFi.reconnect();
+  }
+}
 static void remotePoll() {
   if (remAck) {
     remAck = false;
@@ -2148,6 +2170,7 @@ void setup() {
   wifiPass = prefs.getString("pass", FALLBACK_PASS);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
+  WiFi.setSleep(false);  // 절전 모드를 꺼서 연결이 끊기는 일을 줄임
   remoteInit();
 
   uint32_t t0 = millis();
@@ -2164,6 +2187,7 @@ void setup() {
 void loop() {
   pumpImprov();
   remotePoll();
+  wifiKeeper();
   static uint32_t lastResync = 0;
   if (millis() - lastResync > 2000) {  // 화면 전송이 어긋났다면 바로잡음
     lastResync = millis();
