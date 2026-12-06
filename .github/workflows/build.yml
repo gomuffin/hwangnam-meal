@@ -65,6 +65,9 @@ jobs:
             --output-dir build4 "$SKETCH" --warnings default
           ls -la build7 build4
 
+      - name: 리모컨(ESP32-C3) 스케치 컴파일 확인
+        run: arduino-cli compile --fqbn esp32:esp32:esp32c3 --output-dir buildrc remote/HwangnamRemote --warnings default
+
       - name: 단일 바이너리 합치기 + 사이트 준비
         run: |
           BOOT_APP0=$(find ~/.arduino15/packages/esp32/hardware/esp32 -name boot_app0.bin | head -1)

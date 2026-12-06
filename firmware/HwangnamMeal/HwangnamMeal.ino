@@ -20,6 +20,7 @@
 #include <LittleFS.h>
 #include <algorithm>
 #include <esp_heap_caps.h>
+#include <esp_now.h>
 #include "ui.h"
 #include "apps.h"
 #include "game.h"
@@ -592,7 +593,15 @@ static std::string dayTitle(int offset) {
 }
 
 // 손을 뗄 때까지 기다렸다가 '톡' 누른 위치를 돌려줌 (끌었으면 false)
+static int remTapX = -1, remTapY = -1;  // 무선 리모컨이 만든 가상 터치
 static bool waitTap(int& tx, int& ty) {
+  if (remTapX >= 0) {
+    tx = remTapX;
+    ty = remTapY;
+    remTapX = remTapY = -1;
+    lastInteract = millis();
+    return true;
+  }
   uint16_t x, y;
   if (!board.getTouch(&x, &y)) return false;
   int sx = x, sy = y, lx = x, ly = y, misses = 0;
@@ -615,6 +624,7 @@ static bool fsReady = false, frMood = false, frEmpty = false;
 static std::vector<String> frFiles;
 static int frIdx = -1;
 static uint32_t frNextAt = 0, frMoodAt = 0;
+static int cfgRemCode = 1234;  // 무선 리모컨 코드(0=끔)
 static int cfgStart = 0;  // 첫 화면: 0 급식, 1 메뉴, 2 시계, 3 날씨, 4 사진 액자, 5 버디
 static int cfgBuddy = 5;  // 대기 화면(데스크 버디)이 나타나기까지 분(0=사용 안 함)
 static int cfgFrInt = 10, cfgFrAuto = 0, cfgNightS = 21, cfgNightE = 6, cfgMood = 0, cfgMoodLv = 3;
@@ -624,6 +634,7 @@ static const int FR_MAX = 100, FR_STEPS = 9;
 static void loadFrameCfg() {
   cfgBuddy = constrain(prefs.getInt("bdmin", 5), 0, 120);
   cfgStart = constrain(prefs.getInt("start", 0), 0, 5);
+  cfgRemCode = constrain(prefs.getInt("rcode", 1234), 0, 9999);
   cfgFrInt = constrain(prefs.getInt("fint", 10), 3, 3600);
   cfgFrRand = prefs.getBool("frand", false);
   cfgFrAuto = constrain(prefs.getInt("fauto", 0), 0, 120);
@@ -1560,6 +1571,7 @@ static void handleRoot() {
   doc["fa"] = cfgFrAuto;
   doc["bd"] = cfgBuddy;
   doc["st"] = cfgStart;
+  doc["rk"] = cfgRemCode;
   doc["na"] = cfgNightAuto;
   doc["ns"] = cfgNightS;
   doc["ne"] = cfgNightE;
@@ -1742,6 +1754,7 @@ static void applyFrameForm() {
   prefs.putInt("fint", constrain(server.arg("fi").toInt(), 3, 3600));
   prefs.putInt("bdmin", constrain(server.arg("bd").toInt(), 0, 120));
   if (server.hasArg("st")) prefs.putInt("start", constrain(server.arg("st").toInt(), 0, 5));
+  if (server.hasArg("rk")) prefs.putInt("rcode", constrain(server.arg("rk").toInt(), 0, 9999));
   prefs.putBool("frand", server.hasArg("fr"));
   prefs.putInt("fauto", constrain(server.arg("fa").toInt(), 0, 120));
   prefs.putBool("nauto", server.hasArg("na"));
@@ -1994,6 +2007,104 @@ static void appLoop() {
   }
 }
 
+// ---------------- 무선 리모컨 (ESP-NOW, ESP32-C3 버튼 6개) ----------------
+struct RemPkt {
+  uint8_t m0, m1, type, key, seq;
+  uint16_t code;
+} __attribute__((packed));
+static const uint8_t REM_BCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+static volatile uint8_t remKey = 255, remAckSeq = 0;
+static volatile bool remAck = false;
+static uint8_t remLastSeq = 255;
+static uint32_t remLastAt = 0;
+static void onRemoteRecv(const esp_now_recv_info_t*, const uint8_t* d, int len) {
+  if (len != (int)sizeof(RemPkt)) return;
+  RemPkt p;
+  memcpy(&p, d, sizeof(p));
+  if (p.m0 != 'H' || p.m1 != 'M' || p.type != 'K' || cfgRemCode == 0 || p.code != (uint16_t)cfgRemCode || p.key > 5) return;
+  remAckSeq = p.seq;
+  remAck = true;  // 리모컨이 채널을 찾도록 응답은 loop에서 보냄
+  uint32_t now = millis();
+  if (p.seq != remLastSeq || now - remLastAt > 700) { remLastSeq = p.seq; remLastAt = now; remKey = p.key; }
+}
+static void remoteInit() {
+  if (esp_now_init() != ESP_OK) return;
+  esp_now_register_recv_cb(onRemoteRecv);
+  esp_now_peer_info_t peer = {};
+  memcpy(peer.peer_addr, REM_BCAST, 6);
+  peer.channel = 0;
+  peer.encrypt = false;
+  esp_now_add_peer(&peer);
+}
+static void remTap(const ui::Btn& b) { remTapX = b.x + b.w / 2; remTapY = b.y + b.h / 2; }
+// 버튼 1 메뉴 | 2 급식 | 3 이전 | 4 다음 | 5 확인·실행 | 6 대기 화면(버디)
+static void handleRemoteKey(int k) {
+  lastInteract = millis();
+  if (app == APP_BUDDY || app == APP_QR || (app == APP_TIMER && tmDone)) { remTapX = 1; remTapY = 1; return; }
+  if (app == APP_FRAME) {
+    if ((k == 2 || k == 3) && !frMood && !frEmpty) frNextPhoto(false);
+    else if (k == 1) goMeal();
+    else openApp(APP_HOME);
+    return;
+  }
+  if (k == 0) { openApp(APP_HOME); return; }
+  if (k == 1) { goMeal(); return; }
+  if (k == 5) { openApp(APP_BUDDY); return; }
+  switch (app) {
+    case APP_MEAL:
+      if (state == ST_SHOW && !pages.empty()) {
+        if (k == 2 && curPage > 0) slideTo(curPage, curPage - 1, 0);
+        else if (k == 3 && curPage + 1 < (int)pages.size()) slideTo(curPage, curPage + 1, 0);
+        else if (k == 4) refreshNow(true);
+      } else { remTapX = 1; remTapY = 1; }
+      break;
+    case APP_WEATHER:
+      if (k == 2) remTap(ui::WX_PREV);
+      else if (k == 3) remTap(ui::WX_NEXT);
+      else { remTapX = ui::W / 2; remTapY = ui::H / 2; }
+      break;
+    case APP_NEWS:
+      if (k == 2) remTap(ui::NEWS_PREV);
+      else if (k == 3) remTap(ui::NEWS_NEXT);
+      else remTap(ui::newsRowRect(0));
+      break;
+    case APP_ARTICLE:
+      if (k == 2) remTap(ui::artBtn(1));
+      else if (k == 3) remTap(ui::artBtn(2));
+      else remTap(ui::artBtn(0));
+      break;
+    case APP_TIMER:
+      if (k == 2) remTap(ui::TM_MINUS);
+      else if (k == 3) remTap(ui::TM_PLUS);
+      else remTap(ui::TM_START);
+      break;
+    case APP_PICK:
+      if (k == 2) remTap(ui::PK_RESET);
+      else if (k == 3) remTap(ui::PK_MODE);
+      else remTap(ui::PK_GO);
+      break;
+    case APP_SCHED: remTap(ui::SC_TOGGLE); break;
+    case APP_CLOCK:
+      if (k == 2) {
+        clockStyle = (clockStyle + ui::CKS_COUNT - 1) % ui::CKS_COUNT;
+        prefs.putInt("clk", clockStyle);
+        ui::renderClockStyleBase(*base, clockStyle, nowWday(), todayDays());
+        clockSec = -1;
+      } else { remTapX = ui::W / 2; remTapY = ui::H / 2; }
+      break;
+    default: break;
+  }
+}
+static void remotePoll() {
+  if (remAck) {
+    remAck = false;
+    RemPkt a = {'H', 'M', 'A', 0, remAckSeq, (uint16_t)cfgRemCode};
+    esp_now_send(REM_BCAST, (const uint8_t*)&a, sizeof(a));
+  }
+  uint8_t k = remKey;
+  if (k != 255) { remKey = 255; handleRemoteKey(k); }
+}
+
 // ---------------- setup / loop ----------------
 void setup() {
   Serial.begin(115200);
@@ -2037,6 +2148,7 @@ void setup() {
   wifiPass = prefs.getString("pass", FALLBACK_PASS);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
+  remoteInit();
 
   uint32_t t0 = millis();
   while (millis() - t0 < 1200) { pumpImprov(); delay(10); }
@@ -2051,6 +2163,7 @@ void setup() {
 
 void loop() {
   pumpImprov();
+  remotePoll();
   static uint32_t lastResync = 0;
   if (millis() - lastResync > 2000) {  // 화면 전송이 어긋났다면 바로잡음
     lastResync = millis();

@@ -135,6 +135,9 @@ static const char PAGE_FORM[] = R"HTML(<header class="top"><div class="brand"><b
 <div class="card"><h2>🏠 첫 화면</h2>
 <p class="hint">기기를 켰을 때, 그리고 아무도 만지지 않아 처음으로 돌아갈 때 보여 줄 화면입니다.</p>
 <select name="st" id="st0"><option value="0">오늘의 급식</option><option value="1">메뉴 (타일 화면)</option><option value="2">시계</option><option value="3">날씨</option><option value="4">사진 액자</option><option value="5">데스크 버디</option></select></div>
+<div class="card"><h2>🎮 무선 리모컨</h2>
+<p class="hint">ESP32-C3 리모컨 버튼으로 이 디스플레이를 조작합니다. 리모컨 스케치에 적은 <b>같은 4자리 숫자</b>를 넣으세요. 교실마다 다른 숫자를 쓰면 섞이지 않아요. 0이면 사용하지 않습니다.</p>
+<input name="rk" id="rk" type="number" min="0" max="9999" inputmode="numeric"></div>
 <div class="card"><h2>🖥️ 화면</h2>
 <div class="tg" style="border-top:0;margin-top:0;padding-top:4px"><div><b>화면 신호 반전</b><small>화면에 작은 점이 자글자글 반짝일 때만 켜 보세요. 저장하면 디스플레이가 다시 켜집니다.</small></div><label class="sw"><input type="checkbox" name="inv" id="inv"><i></i></label></div></div>
 <div class="card"><h2>ℹ️ 기기 정보</h2><dl class="kv" style="margin-top:10px"><dt>펌웨어</dt><dd id="iv"></dd><dt>Wi-Fi</dt><dd id="iw"></dd><dt>주소</dt><dd id="ia"></dd><dt>화면 크기</dt><dd id="is"></dd></dl></div>
@@ -161,7 +164,7 @@ $('ver').textContent = 'v' + C.ver;
 $('iv').textContent = C.ver; $('iw').textContent = C.ssid || '(연결 안 됨)'; $('ia').textContent = C.ip || '-'; $('is').textContent = C.w + ' × ' + C.h;
 $('cal').value = C.cal; $('news').value = C.news; $('inv').checked = !!C.inv; $('count').value = C.count; $('names').value = C.names;
 for (const id of ['ns', 'ne']) for (let h = 0; h < 24; h++) { const o = document.createElement('option'); o.value = h; o.textContent = h + '시'; $(id).append(o); }
-$('fi').value = C.fi; $('fr').checked = !!C.fr; $('fa').value = C.fa; $('bd').value = C.bd; $('st0').value = C.st; $('na').checked = !!C.na;
+$('fi').value = C.fi; $('fr').checked = !!C.fr; $('fa').value = C.fa; $('bd').value = C.bd; $('st0').value = C.st; $('rk').value = C.rk; $('na').checked = !!C.na;
 $('ns').value = C.ns; $('ne').value = C.ne; $('md').value = C.md; $('ml').value = C.ml;
 const MOODS = ['linear-gradient(90deg,#ff7a1e,#ff9637,#ffbe64)', 'linear-gradient(90deg,#4628a0,#ff5e62,#ffaa5a)', 'linear-gradient(90deg,#3bd5a0,#4aa8ff,#a56bff)', 'linear-gradient(90deg,#6e8ceb,#aac3ff,#ebf0ff)'];
 function sw() { $('msw').style.background = MOODS[+$('md').value]; }
