@@ -118,7 +118,7 @@ static const char PAGE_FORM[] = R"HTML(<header class="top"><div class="brand"><b
 <div class="card"><h2>🌙 밤 무드등</h2>
 <div class="tg" style="border-top:0;margin-top:0;padding-top:4px"><div><b>밤에는 무드등으로</b><small>밤이 되면 사진 대신 무드등이 켜집니다</small></div><label class="sw"><input type="checkbox" name="na" id="na"><i></i></label></div>
 <div class="g2 f"><div><span class="l">켜지는 시각</span><select name="ns" id="ns"></select></div><div><span class="l">꺼지는 시각</span><select name="ne" id="ne"></select></div></div>
-<div class="g2 f"><div><span class="l">색</span><select name="md" id="md"><option value="0">따뜻한 전구색</option><option value="1">노을빛</option><option value="2">오로라</option><option value="3">푸른 달빛</option></select></div>
+<div class="g2 f"><div><span class="l">색</span><select name="md" id="md"><option value="4">별빛 (밤하늘)</option><option value="0">따뜻한 전구색</option><option value="1">노을빛</option><option value="2">오로라</option><option value="3">푸른 달빛</option></select></div>
 <div><span class="l">밝기</span><select name="ml" id="ml"><option value="1">아주 어둡게</option><option value="2">어둡게</option><option value="3">보통</option><option value="4">밝게</option><option value="5">아주 밝게</option></select></div></div>
 <div class="moodsw" id="msw"></div></div>
 </section>
@@ -166,7 +166,7 @@ $('cal').value = C.cal; $('news').value = C.news; $('inv').checked = !!C.inv; $(
 for (const id of ['ns', 'ne']) for (let h = 0; h < 24; h++) { const o = document.createElement('option'); o.value = h; o.textContent = h + '시'; $(id).append(o); }
 $('fi').value = C.fi; $('fr').checked = !!C.fr; $('fa').value = C.fa; $('bd').value = C.bd; $('st0').value = C.st; $('rk').value = C.rk; $('na').checked = !!C.na;
 $('ns').value = C.ns; $('ne').value = C.ne; $('md').value = C.md; $('ml').value = C.ml;
-const MOODS = ['linear-gradient(90deg,#ff7a1e,#ff9637,#ffbe64)', 'linear-gradient(90deg,#4628a0,#ff5e62,#ffaa5a)', 'linear-gradient(90deg,#3bd5a0,#4aa8ff,#a56bff)', 'linear-gradient(90deg,#6e8ceb,#aac3ff,#ebf0ff)'];
+const MOODS = {4: 'radial-gradient(circle at 20% 40%,#fff 0 1px,transparent 2px),radial-gradient(circle at 60% 25%,#cfe 0 1px,transparent 2px),radial-gradient(circle at 80% 65%,#fff 0 1.5px,transparent 3px),radial-gradient(circle at 40% 75%,#fed 0 1px,transparent 2px),linear-gradient(90deg,#050a1e,#0c1636,#18244a)', 0: 'linear-gradient(90deg,#ff7a1e,#ff9637,#ffbe64)', 1: 'linear-gradient(90deg,#4628a0,#ff5e62,#ffaa5a)', 2: 'linear-gradient(90deg,#3bd5a0,#4aa8ff,#a56bff)', 3: 'linear-gradient(90deg,#6e8ceb,#aac3ff,#ebf0ff)'};
 function sw() { $('msw').style.background = MOODS[+$('md').value]; }
 $('md').addEventListener('change', sw); sw();
 // 날씨 지역

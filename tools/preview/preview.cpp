@@ -79,12 +79,19 @@ int main(int argc, char** argv) {
 
   // ---- 메뉴와 앱 화면
   ui::renderMenu(s, 1, "12월 7일 월요일", 11, 52); dump(s, out + "/home.rgb");
-  for (int md = 0; md < 4; md++) {
+  for (int md = 0; md < 5; md++) {
     pf::drawMood(s, md, 0.85f, 3000 + md * 20000, ui::W, ui::H);
     ui::text(s, FONT_LABEL, "23:41", ui::W / 2, ui::H - 34, pf::toU32({255, 240, 220}, 0.5f), ui::TD::middle_center);
     ui::text(s, FONT_LABEL, "23:41", ui::W / 2, 60, 0xFFF0DC, ui::TD::middle_center);
     ui::text(s, FONT_LABEL, "23:41", ui::W / 2, 120, 0x808080, ui::TD::middle_center);
     dump(s, out + "/mood" + std::to_string(md) + ".rgb");
+  }
+  {
+    pf::drawMood(s, 4, 0.9f, 41000, ui::W, ui::H);
+    for (int d = 0; d < 4; d++) { static const int DX[4] = {-3, 3, 0, 0}, DY[4] = {0, 0, -3, 3}; ui::text(s, FONT_CLOCK, "23:41", ui::W / 2 + DX[d], ui::H / 2 - 18 + DY[d], pf::toU32({120, 150, 230}, 0.2f), ui::TD::middle_center); }
+    ui::text(s, FONT_CLOCK, "23:41", ui::W / 2, ui::H / 2 - 18, pf::toU32({215, 228, 255}, 0.72f), ui::TD::middle_center);
+    ui::text(s, FONT_LABEL, "12월 7일 월요일", ui::W / 2, ui::H / 2 + 68, pf::toU32({150, 170, 215}, 0.63f), ui::TD::middle_center);
+    dump(s, out + "/moodclock.rgb");
   }
   {
     ui::WxData d;
