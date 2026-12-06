@@ -2,166 +2,229 @@
 #pragma once
 
 static const char PAGE_HEAD[] = R"HTML(<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>급식 디스플레이 설정</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0f0a1c">
+<title>황남초 디스플레이 설정</title>
 <style>
-body{margin:0;background:#140b24;color:#fff;font-family:system-ui,'Malgun Gothic',sans-serif;line-height:1.6}
-.w{max-width:640px;margin:0 auto;padding:24px 18px 60px}
-h1{font-size:24px;margin:0 0 4px}h2{font-size:18px;margin:28px 0 6px;color:#ffd39a}
-p{margin:0 0 10px;color:#c9c2d8;font-size:14px}
-input,textarea,select{width:100%;box-sizing:border-box;padding:11px 12px;border-radius:10px;border:1px solid #4a3d66;background:#221536;color:#fff;font-size:15px;font-family:inherit}
-textarea{min-height:170px}
-.row{display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-bottom:8px}
-button{margin-top:26px;width:100%;padding:15px;border:0;border-radius:14px;font-size:17px;font-weight:700;color:#1e0f2e;background:linear-gradient(135deg,#ffd39a,#ff8fa3);cursor:pointer}
-.ok{padding:16px;border-radius:14px;background:#123a2e;border:1px solid #2b8a6a}
-.bad{padding:16px;border-radius:14px;background:#4a1a22;border:1px solid #a8434f}
-a{color:#ffd39a}
-</style></head><body><div class="w"><h1>급식 디스플레이 설정</h1>
+:root{--bg:#0f0a1c;--line:#31275a;--tx:#f4f0ff;--mu:#a9a1c6;--ac:#ffb86b;--ac2:#ff7aa2;--ok:#3ddc97;--bad:#ff6b7a}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;color:var(--tx);font:16px/1.6 'Pretendard','Noto Sans KR','Malgun Gothic',system-ui,sans-serif;min-height:100vh;
+background:radial-gradient(1100px 560px at 8% -8%,#2b1a55 0,transparent 60%),radial-gradient(900px 480px at 100% 0,#4a1a45 0,transparent 55%),var(--bg) fixed}
+.w{max-width:720px;margin:0 auto;padding:0 16px 130px}
+.top{position:sticky;top:0;z-index:5;margin:0 -16px;padding:14px 16px 10px;background:#0f0a1ce6;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.brand b{font-size:19px;letter-spacing:-.3px}.brand span{font-size:12px;color:var(--mu)}
+.tabs{display:flex;gap:6px;margin-top:10px;overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{flex:none;border:1px solid var(--line);background:#181030;color:var(--mu);padding:8px 15px;border-radius:999px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;transition:.15s}
+.tabs button.on{color:#2a1230;border-color:transparent;background:linear-gradient(135deg,var(--ac),var(--ac2))}
+.sec{display:none}.sec.on{display:block;animation:in .25s ease}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.card{background:linear-gradient(180deg,#211846,#181230);border:1px solid var(--line);border-radius:20px;padding:18px 18px 20px;margin:16px 0;box-shadow:0 10px 32px #0007}
+.card h2{margin:0 0 2px;font-size:17px;letter-spacing:-.2px;display:flex;align-items:center;gap:8px}
+.hint{color:var(--mu);font-size:13.5px;margin:2px 0 12px;line-height:1.55}
+.f{margin-top:14px}.f>.l{display:block;font-size:13px;color:var(--mu);margin-bottom:6px;font-weight:600}
+input,select,textarea{width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:#120d26;color:var(--tx);font:inherit;font-size:15px;outline:none;transition:border-color .15s,box-shadow .15s}
+input:focus,select:focus,textarea:focus{border-color:var(--ac);box-shadow:0 0 0 3px #ffb86b30}
+input::placeholder,textarea::placeholder{color:#6f6790}
+textarea{min-height:150px;resize:vertical}
+select{appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,#a9a1c6 50%),linear-gradient(135deg,#a9a1c6 50%,transparent 50%);background-position:calc(100% - 20px) 52%,calc(100% - 14px) 52%;background-size:6px 6px;background-repeat:no-repeat;padding-right:36px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.g12{display:grid;grid-template-columns:1fr 2fr;gap:10px;margin-bottom:8px}
+.tg{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0 2px;margin-top:12px;border-top:1px solid var(--line)}
+.tg b{display:block;font-size:15px}.tg small{display:block;color:var(--mu);font-size:13px;line-height:1.5;margin-top:2px}
+.sw{position:relative;width:52px;height:31px;flex:none}
+.sw input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:2;padding:0}
+.sw i{position:absolute;inset:0;border-radius:16px;background:#3a2f5e;transition:.2s}
+.sw i:after{content:"";position:absolute;left:3px;top:3px;width:25px;height:25px;border-radius:50%;background:#fff;box-shadow:0 2px 6px #0006;transition:.2s}
+.sw input:checked+i{background:linear-gradient(135deg,var(--ac),var(--ac2))}
+.sw input:checked+i:after{transform:translateX(21px)}
+.btn{border:0;border-radius:12px;padding:12px 16px;font:inherit;font-size:15px;font-weight:700;color:var(--tx);background:#2d2352;cursor:pointer;transition:.15s}
+.btn:active{transform:scale(.98)}.btn[disabled]{opacity:.45;cursor:default}
+.btn.pri{color:#2a1230;background:linear-gradient(135deg,var(--ac),var(--ac2))}
+.btn.dg{background:#4a1a2a}.btn.sm{padding:9px 14px;font-size:14px}
+.row{display:flex;gap:8px}.row>input{flex:1}
+.res{display:flex;flex-direction:column;gap:6px;margin-top:8px}.res .btn{text-align:left;font-weight:500}
+.cur{display:inline-block;margin-top:2px;padding:4px 12px;border-radius:999px;background:#2d2352;font-size:14px;font-weight:700;color:var(--ac)}
+.seg{display:flex;background:#120d26;border:1px solid var(--line);border-radius:12px;padding:3px;gap:3px}
+.seg label{flex:1;text-align:center;padding:9px 6px;border-radius:9px;font-size:14px;font-weight:600;color:var(--mu);cursor:pointer;position:relative}
+.seg input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.seg label:has(input:checked){background:linear-gradient(135deg,var(--ac),var(--ac2));color:#2a1230}
+.drop{border:2px dashed #5b4a96;border-radius:16px;padding:22px 14px;text-align:center;background:#120d2699;transition:.15s}
+.drop.on{border-color:var(--ac);background:#ffb86b14}
+.drop b{display:block;font-size:15px}.drop span{display:block;color:var(--mu);font-size:13px;margin:4px 0 12px}
+.bar{height:6px;border-radius:3px;background:#120d26;margin-top:12px;overflow:hidden;display:none}.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--ac),var(--ac2));transition:width .2s}
+.msg{min-height:22px;margin-top:8px;font-size:14px;color:var(--mu)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px}
+.ph{position:relative;aspect-ratio:1;border-radius:12px;overflow:hidden;background:#120d26;border:1px solid var(--line)}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.ph button{position:absolute;top:6px;right:6px;width:28px;height:28px;border:0;border-radius:50%;background:#000a;color:#fff;font-size:13px;cursor:pointer}
+.empty{grid-column:1/-1;text-align:center;color:var(--mu);font-size:14px;padding:18px 0}
+.moodsw{height:46px;border-radius:12px;margin-top:12px;border:1px solid var(--line);transition:background .3s}
+.kv{display:grid;grid-template-columns:92px 1fr;gap:6px 12px;font-size:14px}.kv dt{color:var(--mu)}.kv dd{margin:0;word-break:break-all}
+.sv{position:fixed;left:0;right:0;bottom:0;z-index:6;padding:26px 16px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(#0f0a1c00,#0f0a1cf2 45%)}
+.sv .in{max-width:720px;margin:0 auto;display:flex;align-items:center;gap:14px}
+.sv .st{flex:1;font-size:13.5px;color:var(--mu)}.sv .st.d{color:var(--ac)}
+.sv .btn{min-width:130px;padding:14px 18px}
+.toast{position:fixed;left:50%;bottom:96px;z-index:9;max-width:90vw;transform:translate(-50%,14px);opacity:0;pointer-events:none;padding:12px 18px;border-radius:14px;background:#241a48;border:1px solid var(--line);box-shadow:0 10px 30px #000a;font-size:14.5px;transition:.25s}
+.toast.on{opacity:1;transform:translate(-50%,0)}.toast.ok{border-color:var(--ok)}.toast.bad{border-color:var(--bad)}
+.pinbox{max-width:360px;margin:12vh auto 0;text-align:center}
+.pinbox h1{font-size:24px;margin:0 0 6px;letter-spacing:-.4px}
+.pinbox input{font-size:30px;text-align:center;letter-spacing:.5em;padding:14px 0 14px .5em;margin-top:6px}
+.alert{margin:12vh auto 0;max-width:420px;padding:18px;border-radius:16px;background:#3a1622;border:1px solid #8a3446;text-align:center}
+a{color:var(--ac)}
+</style></head><body><div class="w">
 )HTML";
 
-static const char PAGE_PIN[] = R"HTML(<p>디스플레이 [설정] 화면에 보이는 비밀번호 4자리를 입력해 주세요.</p>
-<form method="get" action="/"><input name="pin" inputmode="numeric" maxlength="4" autofocus placeholder="비밀번호 4자리">
-<button>들어가기</button></form>
+static const char PAGE_PIN[] = R"HTML(<div class="pinbox"><h1>황남초 디스플레이</h1>
+<p class="hint">디스플레이 [설정] 화면에 보이는<br>비밀번호 4자리를 입력해 주세요.</p>
+<form method="get" action="/"><input name="pin" inputmode="numeric" maxlength="4" autofocus placeholder="••••" autocomplete="off">
+<button class="btn pri" style="width:100%;margin-top:16px;padding:14px">들어가기</button></form></div>
 )HTML";
 
-static const char PAGE_FORM[] = R"HTML(<p><a id="pl" href="/photos" style="font-size:17px;font-weight:700">📷 사진 액자 · 무드등 설정 (사진 올리기)</a></p>
-<form method="post" action="/save" accept-charset="utf-8">
-<input type="hidden" name="pin" id="pin">
-<h2>구글 달력</h2>
-<p>설치 사이트의 안내대로 만든 Apps Script 웹 앱 주소(https://script.google.com/macros/s/.../exec)를 붙여 넣으세요. 비워 두면 일정 기능을 쓰지 않습니다.</p>
-<input name="cal" id="cal" placeholder="https://script.google.com/macros/s/.../exec">
-<h2>뉴스</h2>
-<p>뉴스를 받아올 RSS 주소입니다. 비워 두면 기본값(연합뉴스 최신 기사)을 씁니다. 다른 언론사의 RSS 주소로 바꿀 수 있습니다. 구글 뉴스 주소는 제목만 볼 수 있고 본문은 PC에서 열립니다.</p>
-<input name="news" id="news" placeholder="https://www.yna.co.kr/rss/news.xml">
-<h2>날씨 지역</h2>
-<p>현재 지역: <b id="wcur"></b></p>
-<select id="wsel"><option value="">목록에서 고르기</option></select>
-<div class="row" style="grid-template-columns:2fr 1fr;margin-top:8px"><input id="wq" placeholder="목록에 없으면 영어로 검색 (예: Andong)"><button type="button" id="wgo" style="margin:0;padding:10px;font-size:15px">검색</button></div>
-<div id="wres"></div>
-<input type="hidden" name="wlat" id="wlat"><input type="hidden" name="wlon" id="wlon"><input type="hidden" name="wname" id="wname">
-<h2>화면</h2>
-<p><label><input type="checkbox" name="inv" id="inv" style="width:auto;margin-right:8px">화면 신호 반전 — 화면에 작은 점이 자글자글 반짝일 때만 켜 보세요. 저장하면 디스플레이가 다시 켜집니다.</label></p>
-<h2>발표 뽑기</h2>
-<p>학생 수 (이름을 넣지 않았을 때 1번부터 이 번호까지 뽑습니다)</p>
-<input name="count" id="count" type="number" min="1" max="60">
-<p style="margin-top:12px">학생 이름 (선택) — 한 줄에 한 명씩, 번호 순서대로. 이름을 넣으면 번호와 이름이 함께 나옵니다. 이름은 이 디스플레이에만 저장됩니다.</p>
-<textarea name="names" id="names" placeholder="김하늘&#10;이바다&#10;박구름"></textarea>
-<h2>바로가기 (최대 6개)</h2>
-<p>버튼 이름과 주소를 넣으세요. 디스플레이에서 누르면 USB로 연결된 PC에서 열리고 QR 코드도 표시됩니다.</p>
-<div id="links"></div>
-<button>저장하기</button></form>
+static const char PAGE_FORM[] = R"HTML(<header class="top"><div class="brand"><b>황남초 디스플레이 설정</b><span id="ver"></span></div>
+<nav class="tabs" id="tabs"><button data-t="basic" class="on">기본</button><button data-t="frame">액자 · 무드등</button><button data-t="class">수업 도구</button><button data-t="screen">화면 · 정보</button></nav></header>
+<form id="f" onsubmit="return false">
+<section class="sec on" id="s-basic">
+<div class="card"><h2>📅 구글 달력</h2>
+<p class="hint">설치 사이트의 안내대로 만든 Apps Script 웹 앱 주소를 붙여 넣으세요. 비워 두면 일정 기능을 쓰지 않습니다.</p>
+<input name="cal" id="cal" placeholder="https://script.google.com/macros/s/.../exec"></div>
+<div class="card"><h2>📰 뉴스</h2>
+<p class="hint">뉴스를 받아올 RSS 주소입니다. 비워 두면 연합뉴스 최신 기사를 씁니다. 구글 뉴스 주소는 제목만 볼 수 있고 본문은 PC에서 열립니다.</p>
+<input name="news" id="news" placeholder="https://www.yna.co.kr/rss/news.xml"></div>
+<div class="card"><h2>🌤️ 날씨 지역</h2>
+<p class="hint">날씨 메뉴에서 보여 줄 지역입니다.</p>
+<span class="cur" id="wcur"></span>
+<div class="f"><span class="l">목록에서 고르기</span><select id="wsel"><option value="">지역 선택…</option></select></div>
+<div class="f"><span class="l">목록에 없으면 영어로 검색 (예: Andong)</span><div class="row"><input id="wq" placeholder="도시 이름"><button type="button" class="btn sm" id="wgo">검색</button></div></div>
+<div class="res" id="wres"></div>
+<input type="hidden" name="wlat" id="wlat"><input type="hidden" name="wlon" id="wlon"><input type="hidden" name="wname" id="wname"></div>
+</section>
+<section class="sec" id="s-frame">
+<div class="card"><h2>🖼️ 사진 올리기</h2>
+<p class="hint">사진은 화면 크기에 맞춰 자동으로 줄여 저장합니다(한 장에 약 130~200KB). 기기에 최대 100장까지 담을 수 있습니다.</p>
+<div class="seg"><label><input type="radio" name="fit" value="cover" checked>화면 꽉 채우기</label><label><input type="radio" name="fit" value="contain">사진 전체 보이기</label></div>
+<div class="drop" id="drop" style="margin-top:12px"><b>여기에 사진을 끌어다 놓거나 Ctrl+V로 붙여넣기</b><span>화면 캡처·복사한 이미지도 됩니다</span><button type="button" class="btn pri sm" id="pick">사진 고르기</button><input type="file" id="files" accept="image/*" multiple hidden></div>
+<div class="bar" id="bar"><i id="bi"></i></div><div class="msg" id="msg"></div></div>
+<div class="card"><h2>저장된 사진 <small id="cnt" style="color:var(--mu);font-weight:500"></small></h2>
+<div class="grid" id="grid" style="margin-top:12px"></div>
+<button type="button" class="btn dg sm" id="delall" style="margin-top:14px">사진 모두 지우기</button></div>
+<div class="card"><h2>⏱️ 액자 설정</h2>
+<div class="f"><span class="l">사진이 바뀌는 간격</span><select name="fi" id="fi"><option value="5">5초</option><option value="10">10초</option><option value="30">30초</option><option value="60">1분</option><option value="180">3분</option><option value="600">10분</option></select></div>
+<div class="f"><span class="l">가만히 두면 자동으로 액자 시작</span><select name="fa" id="fa"><option value="0">사용 안 함</option><option value="1">1분 뒤</option><option value="3">3분 뒤</option><option value="5">5분 뒤</option><option value="10">10분 뒤</option><option value="30">30분 뒤</option></select></div>
+<div class="tg"><div><b>섞어서 보이기</b><small>사진 순서를 무작위로 합니다</small></div><label class="sw"><input type="checkbox" name="fr" id="fr"><i></i></label></div></div>
+<div class="card"><h2>🐣 대기 화면 (데스크 버디)</h2>
+<p class="hint">가만히 두면 귀여운 눈 캐릭터가 나타나고, 화면을 누르면 급식 화면으로 돌아갑니다.</p>
+<select name="bd" id="bd"><option value="0">사용 안 함</option><option value="1">1분 뒤</option><option value="3">3분 뒤</option><option value="5">5분 뒤</option><option value="10">10분 뒤</option><option value="30">30분 뒤</option></select></div>
+<div class="card"><h2>🌙 밤 무드등</h2>
+<div class="tg" style="border-top:0;margin-top:0;padding-top:4px"><div><b>밤에는 무드등으로</b><small>밤이 되면 사진 대신 무드등이 켜집니다</small></div><label class="sw"><input type="checkbox" name="na" id="na"><i></i></label></div>
+<div class="g2 f"><div><span class="l">켜지는 시각</span><select name="ns" id="ns"></select></div><div><span class="l">꺼지는 시각</span><select name="ne" id="ne"></select></div></div>
+<div class="g2 f"><div><span class="l">색</span><select name="md" id="md"><option value="0">따뜻한 전구색</option><option value="1">노을빛</option><option value="2">오로라</option><option value="3">푸른 달빛</option></select></div>
+<div><span class="l">밝기</span><select name="ml" id="ml"><option value="1">아주 어둡게</option><option value="2">어둡게</option><option value="3">보통</option><option value="4">밝게</option><option value="5">아주 밝게</option></select></div></div>
+<div class="moodsw" id="msw"></div></div>
+</section>
+<section class="sec" id="s-class">
+<div class="card"><h2>🎲 발표 뽑기</h2>
+<div class="f" style="margin-top:8px"><span class="l">학생 수 (이름이 없으면 1번부터 이 번호까지 뽑습니다)</span><input name="count" id="count" type="number" min="1" max="60" inputmode="numeric"></div>
+<div class="f"><span class="l">학생 이름 (선택) — 한 줄에 한 명씩, 번호 순서대로</span><textarea name="names" id="names" placeholder="김하늘&#10;이바다&#10;박구름"></textarea></div>
+<p class="hint" style="margin-top:8px">이름은 이 디스플레이에만 저장되고 인터넷에는 올라가지 않습니다.</p></div>
+<div class="card"><h2>🔗 바로가기 (최대 6개)</h2>
+<p class="hint">버튼 이름과 주소를 넣으세요. 디스플레이에서 누르면 USB로 연결된 PC에서 열리고 QR 코드도 표시됩니다.</p>
+<div id="links"></div></div>
+</section>
+<section class="sec" id="s-screen">
+<div class="card"><h2>🖥️ 화면</h2>
+<div class="tg" style="border-top:0;margin-top:0;padding-top:4px"><div><b>화면 신호 반전</b><small>화면에 작은 점이 자글자글 반짝일 때만 켜 보세요. 저장하면 디스플레이가 다시 켜집니다.</small></div><label class="sw"><input type="checkbox" name="inv" id="inv"><i></i></label></div></div>
+<div class="card"><h2>ℹ️ 기기 정보</h2><dl class="kv" style="margin-top:10px"><dt>펌웨어</dt><dd id="iv"></dd><dt>Wi-Fi</dt><dd id="iw"></dd><dt>주소</dt><dd id="ia"></dd><dt>화면 크기</dt><dd id="is"></dd></dl></div>
+</section>
+</form>
+<div class="sv"><div class="in"><div class="st" id="st">모든 설정이 저장되어 있어요</div><button type="button" class="btn pri" id="save" disabled>저장하기</button></div></div>
+<div class="toast" id="toast"></div>
 <script>
 const C = /*CFG*/;
-document.getElementById('pin').value = C.pin;
-document.getElementById('pl').href = '/photos?pin=' + C.pin;
-document.getElementById('cal').value = C.cal;
-document.getElementById('news').value = C.news;
-document.getElementById('inv').checked = !!C.inv;
-document.getElementById('count').value = C.count;
-document.getElementById('names').value = C.names;
-const CITIES = '서울,37.5665,126.978;부산,35.1796,129.0756;대구,35.8714,128.6014;인천,37.4563,126.7052;광주,35.1595,126.8526;대전,36.3504,127.3845;울산,35.5384,129.3114;세종,36.48,127.289;수원,37.2636,127.0286;성남,37.42,127.1265;고양,37.6584,126.832;용인,37.2411,127.1776;창원,35.2279,128.6811;청주,36.6424,127.489;천안,36.8151,127.1139;전주,35.8242,127.148;포항,36.019,129.3435;경주,35.8562,129.2247;구미,36.1195,128.3446;안동,36.5684,128.7294;김천,36.1398,128.1136;영주,36.8057,128.6241;영천,35.9733,128.9386;상주,36.4108,128.159;경산,35.8251,128.7414;문경,36.5867,128.1867;칠곡,35.993,128.401;청도,35.6475,128.734;울진,36.9931,129.4005;영덕,36.415,129.3653;울릉,37.4844,130.9057;춘천,37.8813,127.7298;강릉,37.7519,128.8761;원주,37.3422,127.9202;목포,34.8118,126.3922;여수,34.7604,127.6622;순천,34.9507,127.4872;군산,35.9676,126.7369;제주,33.4996,126.5312';
-function setPlace(n, la, lo) {
-  document.getElementById('wname').value = n; document.getElementById('wlat').value = la; document.getElementById('wlon').value = lo;
-  document.getElementById('wcur').textContent = n + ' (저장하기를 눌러야 적용돼요)';
+const $ = id => document.getElementById(id);
+const q = '?pin=' + C.pin;
+let dirty = false;
+function toast(t, k) { const e = $('toast'); e.textContent = t; e.className = 'toast on ' + (k || ''); clearTimeout(toast.t); toast.t = setTimeout(() => e.className = 'toast', 3200); }
+function mark() { if (dirty) return; dirty = true; $('st').textContent = '저장하지 않은 변경 사항이 있어요'; $('st').className = 'st d'; $('save').disabled = false; }
+// 탭
+function tab(t) {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  document.querySelectorAll('.sec').forEach(s => s.classList.toggle('on', s.id === 's-' + t));
+  history.replaceState(null, '', '#' + t); window.scrollTo(0, 0);
 }
-document.getElementById('wname').value = C.wname; document.getElementById('wlat').value = C.wlat; document.getElementById('wlon').value = C.wlon;
-document.getElementById('wcur').textContent = C.wname;
-const wsel = document.getElementById('wsel');
+$('tabs').onclick = e => { const b = e.target.closest('button'); if (b) tab(b.dataset.t); };
+// 값 채우기
+$('ver').textContent = 'v' + C.ver;
+$('iv').textContent = C.ver; $('iw').textContent = C.ssid || '(연결 안 됨)'; $('ia').textContent = C.ip || '-'; $('is').textContent = C.w + ' × ' + C.h;
+$('cal').value = C.cal; $('news').value = C.news; $('inv').checked = !!C.inv; $('count').value = C.count; $('names').value = C.names;
+for (const id of ['ns', 'ne']) for (let h = 0; h < 24; h++) { const o = document.createElement('option'); o.value = h; o.textContent = h + '시'; $(id).append(o); }
+$('fi').value = C.fi; $('fr').checked = !!C.fr; $('fa').value = C.fa; $('bd').value = C.bd; $('na').checked = !!C.na;
+$('ns').value = C.ns; $('ne').value = C.ne; $('md').value = C.md; $('ml').value = C.ml;
+const MOODS = ['linear-gradient(90deg,#ff7a1e,#ff9637,#ffbe64)', 'linear-gradient(90deg,#4628a0,#ff5e62,#ffaa5a)', 'linear-gradient(90deg,#3bd5a0,#4aa8ff,#a56bff)', 'linear-gradient(90deg,#6e8ceb,#aac3ff,#ebf0ff)'];
+function sw() { $('msw').style.background = MOODS[+$('md').value]; }
+$('md').addEventListener('change', sw); sw();
+// 날씨 지역
+const CITIES = '서울,37.5665,126.978;부산,35.1796,129.0756;대구,35.8714,128.6014;인천,37.4563,126.7052;광주,35.1595,126.8526;대전,36.3504,127.3845;울산,35.5384,129.3114;세종,36.48,127.289;수원,37.2636,127.0286;성남,37.42,127.1265;고양,37.6584,126.832;용인,37.2411,127.1776;창원,35.2279,128.6811;청주,36.6424,127.489;천안,36.8151,127.1139;전주,35.8242,127.148;포항,36.019,129.3435;경주,35.8562,129.2247;구미,36.1195,128.3446;안동,36.5684,128.7294;김천,36.1398,128.1136;영주,36.8057,128.6241;영천,35.9733,128.9386;상주,36.4108,128.159;경산,35.8251,128.7414;문경,36.5867,128.1867;칠곡,35.993,128.401;청도,35.6475,128.734;울진,36.9931,129.4005;영덕,36.415,129.3653;울릉,37.4844,130.9057;춘천,37.8813,127.7298;강릉,37.7519,128.8761;원주,37.3422,127.9202;목포,34.8118,126.3922;여수,34.7604,127.6622;순천,34.9507,127.4872;군산,35.9676,126.7369;제주,33.4996,126.5312';
+function setPlace(n, la, lo) { $('wname').value = n; $('wlat').value = la; $('wlon').value = lo; $('wcur').textContent = '📍 ' + n; mark(); }
+$('wname').value = C.wname; $('wlat').value = C.wlat; $('wlon').value = C.wlon; $('wcur').textContent = '📍 ' + C.wname;
+const wsel = $('wsel');
 CITIES.split(';').forEach(t => { const p = t.split(','); const o = document.createElement('option'); o.value = t; o.textContent = p[0]; wsel.append(o); });
-wsel.onchange = () => { if (wsel.value) { const p = wsel.value.split(','); setPlace(p[0], p[1], p[2]); } };
-document.getElementById('wgo').onclick = async () => {
-  const q = document.getElementById('wq').value.trim(), res = document.getElementById('wres'); if (!q) return;
+wsel.onchange = () => { if (wsel.value) { const p = wsel.value.split(','); setPlace(p[0], p[1], p[2]); wsel.value = ''; } };
+$('wgo').onclick = async () => {
+  const s = $('wq').value.trim(), res = $('wres'); if (!s) return;
   res.textContent = '검색 중…';
   try {
-    const j = await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=6&language=ko&name=' + encodeURIComponent(q))).json();
+    const j = await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=6&language=ko&name=' + encodeURIComponent(s))).json();
     res.textContent = ''; if (!j.results || !j.results.length) { res.textContent = '찾지 못했어요. 영어로 다시 검색해 보세요.'; return; }
     j.results.forEach(r => {
-      const b = document.createElement('button'); b.type = 'button';
-      b.style.cssText = 'margin:6px 0 0;padding:10px;font-size:14px;background:#3a2a58;color:#fff';
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm';
       b.textContent = [r.name, r.admin1, r.country].filter(Boolean).join(', ');
       b.onclick = () => { setPlace(r.name, r.latitude.toFixed(4), r.longitude.toFixed(4)); res.textContent = ''; };
       res.append(b);
     });
   } catch (e) { res.textContent = '검색하지 못했어요. 인터넷 연결을 확인해 주세요.'; }
 };
-const box = document.getElementById('links');
+// 바로가기
+const box = $('links');
 for (let i = 0; i < 6; i++) {
   const l = C.links[i] || {n: '', u: ''};
-  const row = document.createElement('div'); row.className = 'row';
+  const row = document.createElement('div'); row.className = 'g12';
   const a = document.createElement('input'); a.name = 'ln' + i; a.placeholder = '이름'; a.value = l.n; a.maxLength = 20;
   const b = document.createElement('input'); b.name = 'lu' + i; b.placeholder = 'https://'; b.value = l.u; b.maxLength = 200;
   row.append(a, b); box.append(row);
 }
-</script>
-)HTML";
-
-static const char PAGE_SAVED[] = R"HTML(<div class="ok">저장했어요. 디스플레이에 바로 적용됩니다.</div>
-<p style="margin-top:16px"><a href="javascript:history.back()">← 돌아가기</a></p>
-)HTML";
-
-static const char PAGE_BAD[] = R"HTML(<div class="bad">비밀번호가 맞지 않아요. 디스플레이 [설정] 화면의 4자리 숫자를 다시 확인해 주세요.</div>
-<p style="margin-top:16px"><a href="/">← 다시 입력</a></p>
-)HTML";
-
-static const char PAGE_TAIL[] = "</div></body></html>";
-
-// 사진 액자 · 무드등 설정 페이지
-static const char PAGE_PHOTOS[] = R"HTML(<p><a href="javascript:history.back()">← 설정으로</a></p>
-<h2>사진 올리기</h2>
-<p>사진은 화면 크기에 맞춰 자동으로 줄여 저장합니다(한 장에 약 130~200KB). 기기에 최대 100장까지 담을 수 있습니다.</p>
-<p><label><input type="radio" name="fit" value="cover" checked style="width:auto"> 화면에 꽉 채우기(가장자리 잘림)</label><br>
-<label><input type="radio" name="fit" value="contain" style="width:auto"> 사진 전체 보이기(검은 여백)</label></p>
-<div id="drop" style="border:2px dashed #8d7fb3;border-radius:14px;padding:18px;text-align:center;line-height:1.7">
-<b>여기에 사진을 끌어다 놓거나, Ctrl+V로 붙여넣으세요</b><br>
-<span style="color:#c9c2d8;font-size:14px">화면 캡처·복사한 이미지도 됩니다. 올리면 자동으로 알맞은 크기와 용량으로 줄여 저장합니다.</span><br>
-<input type="file" id="files" accept="image/*" multiple style="margin-top:10px">
-</div>
-<p id="msg" style="margin-top:10px"></p>
-<h2>저장된 사진 <span id="cnt" style="color:#c9c2d8;font-size:14px"></span></h2>
-<div id="grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px"></div>
-<button type="button" id="delall" style="background:#4a1a22;color:#fff;margin-top:14px">사진 모두 지우기</button>
-<form method="post" action="/fsave" accept-charset="utf-8">
-<input type="hidden" name="pin" id="pin">
-<h2>액자 설정</h2>
-<p>사진 바뀌는 간격</p>
-<select name="fi" id="fi"><option value="5">5초</option><option value="10">10초</option><option value="30">30초</option><option value="60">1분</option><option value="180">3분</option><option value="600">10분</option></select>
-<p style="margin-top:10px"><label><input type="checkbox" name="fr" id="fr" style="width:auto;margin-right:8px">섞어서 보이기(무작위)</label></p>
-<p>가만히 두면 자동으로 액자 시작</p>
-<select name="fa" id="fa"><option value="0">자동 시작 안 함</option><option value="1">1분 뒤</option><option value="3">3분 뒤</option><option value="5">5분 뒤</option><option value="10">10분 뒤</option><option value="30">30분 뒤</option></select>
-<h2>대기 화면 (데스크 버디)</h2>
-<p>가만히 두면 귀여운 눈 캐릭터가 나타나고, 화면을 누르면 급식 화면으로 돌아갑니다.</p>
-<select name="bd" id="bd"><option value="0">사용 안 함</option><option value="1">1분 뒤</option><option value="3">3분 뒤</option><option value="5">5분 뒤</option><option value="10">10분 뒤</option><option value="30">30분 뒤</option></select>
-<h2>밤 무드등</h2>
-<p><label><input type="checkbox" name="na" id="na" style="width:auto;margin-right:8px">밤이 되면 사진 대신 무드등으로 바꾸기(밤에는 가만히 두면 자동으로 켜짐)</label></p>
-<div class="row"><select name="ns" id="ns"></select><select name="ne" id="ne"></select></div>
-<p>왼쪽: 켜지는 시각 / 오른쪽: 꺼지는 시각</p>
-<p>색</p>
-<select name="md" id="md"><option value="0">따뜻한 전구색</option><option value="1">노을빛</option><option value="2">오로라(천천히 색이 변함)</option><option value="3">푸른 달빛</option></select>
-<p style="margin-top:10px">밝기</p>
-<select name="ml" id="ml"><option value="1">아주 어둡게</option><option value="2">어둡게</option><option value="3">보통</option><option value="4">밝게</option><option value="5">아주 밝게</option></select>
-<button>저장하기</button></form>
-<script>
-const C = /*CFG*/;
-const $ = id => document.getElementById(id);
-$('pin').value = C.pin;
-for (const id of ['ns', 'ne']) for (let h = 0; h < 24; h++) { const o = document.createElement('option'); o.value = h; o.textContent = h + '시'; $(id).append(o); }
-$('fi').value = C.fi; $('bd').value = C.bd; $('fr').checked = !!C.fr; $('fa').value = C.fa; $('na').checked = !!C.na;
-$('ns').value = C.ns; $('ne').value = C.ne; $('md').value = C.md; $('ml').value = C.ml;
-const q = '?pin=' + C.pin;
+// 저장 (페이지를 새로 읽지 않고 저장)
+$('f').addEventListener('input', mark); $('f').addEventListener('change', mark);
+$('save').onclick = async () => {
+  const btn = $('save'); btn.disabled = true; btn.textContent = '저장 중…';
+  try {
+    const fd = new FormData($('f')); fd.delete('fit'); fd.append('pin', C.pin);
+    const r = await fetch('/save', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'}, body: new URLSearchParams(fd)});
+    const t = await r.text();
+    if (!r.ok) throw new Error('x');
+    dirty = false; $('st').textContent = '모든 설정이 저장되어 있어요'; $('st').className = 'st';
+    toast(t.trim() === 'RESTART' ? '저장했어요. 화면 신호를 적용하려고 기기가 다시 시작돼요' : '저장했어요. 디스플레이에 바로 적용됩니다', 'ok');
+  } catch (e) { btn.disabled = false; toast('저장하지 못했어요. 기기와 같은 Wi-Fi인지 확인해 주세요', 'bad'); }
+  btn.textContent = '저장하기';
+};
+window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+// 사진
 async function list() {
-  const r = await (await fetch('/plist' + q)).json();
-  $('cnt').textContent = '(' + r.files.length + '장, 남은 공간 ' + (r.free / 1048576).toFixed(1) + 'MB)';
-  const g = $('grid'); g.innerHTML = '';
-  r.files.forEach(f => {
-    const d = document.createElement('div'); d.style.cssText = 'position:relative';
-    const i = document.createElement('img'); i.loading = 'lazy'; i.src = '/pimg' + q + '&n=' + encodeURIComponent(f);
-    i.style.cssText = 'width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;background:#221536';
-    const b = document.createElement('button'); b.type = 'button'; b.textContent = '✕';
-    b.style.cssText = 'position:absolute;top:4px;right:4px;margin:0;width:28px;height:28px;padding:0;border-radius:14px;font-size:14px;background:#000a;color:#fff';
-    b.onclick = async () => { await fetch('/pdel' + q + '&n=' + encodeURIComponent(f), {method: 'POST'}); list(); };
-    d.append(i, b); g.append(d);
-  });
+  try {
+    const r = await (await fetch('/plist' + q)).json();
+    $('cnt').textContent = r.files.length + '장 · 남은 공간 ' + (r.free / 1048576).toFixed(1) + 'MB';
+    const g = $('grid'); g.innerHTML = '';
+    if (!r.files.length) { g.innerHTML = '<div class="empty">아직 사진이 없어요</div>'; return; }
+    r.files.forEach(f => {
+      const d = document.createElement('div'); d.className = 'ph';
+      const i = document.createElement('img'); i.loading = 'lazy'; i.src = '/pimg' + q + '&n=' + encodeURIComponent(f);
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = '✕';
+      b.onclick = async () => { await fetch('/pdel' + q + '&n=' + encodeURIComponent(f), {method: 'POST'}); list(); };
+      d.append(i, b); g.append(d);
+    });
+  } catch (e) {}
 }
-const TARGET = C.w * C.h <= 250000 ? 130000 : 200000;  // 사진 한 장 목표 용량(바이트)
+const TARGET = C.w * C.h <= 250000 ? 130000 : 200000;
 async function prep(file, mode) {
   const bm = await createImageBitmap(file, {imageOrientation: 'from-image'});
   const W = C.w, H = C.h, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
@@ -172,42 +235,51 @@ async function prep(file, mode) {
   let best = null;
   for (let qv = 0.92; qv >= 0.45; qv -= 0.06) {
     const b = await new Promise(r => cv.toBlob(r, 'image/jpeg', qv));
-    if (!b) continue;
-    best = b;
-    if (b.size <= TARGET) break;
+    if (!b) continue; best = b; if (b.size <= TARGET) break;
   }
   return best && best.size < 420000 ? best : null;
 }
-const queue = []; let running = false, okN = 0, totN = 0, seq = 0, inSum = 0, outSum = 0;
+const queue = []; let running = false, okN = 0, totN = 0, doneN = 0, seq = 0, inSum = 0, outSum = 0;
 async function run() {
-  if (running) return; running = true;
+  if (running) return; running = true; $('bar').style.display = 'block';
   while (queue.length) {
     const f = queue.shift(), mode = document.querySelector('input[name=fit]:checked').value;
-    $('msg').textContent = (okN + 1) + ' / ' + totN + ' 줄여서 올리는 중… (창을 닫지 마세요)';
+    $('msg').textContent = (doneN + 1) + ' / ' + totN + ' 줄여서 올리는 중… (창을 닫지 마세요)';
     try {
-      const b = await prep(f, mode); if (!b) continue;
-      const fd = new FormData(); fd.append('f', b, 'p' + Date.now() + '_' + String(seq++).padStart(3, '0') + '.jpg');
-      const r = await fetch('/pup' + q, {method: 'POST', body: fd});
-      if (r.ok) { okN++; inSum += f.size; outSum += b.size; }
-      else { $('msg').textContent = '저장 공간이 부족하거나 100장을 넘었어요.'; queue.length = 0; break; }
+      const b = await prep(f, mode);
+      if (b) {
+        const fd = new FormData(); fd.append('f', b, 'p' + Date.now() + '_' + String(seq++).padStart(3, '0') + '.jpg');
+        const r = await fetch('/pup' + q, {method: 'POST', body: fd});
+        if (r.ok) { okN++; inSum += f.size; outSum += b.size; }
+        else { toast('저장 공간이 부족하거나 100장을 넘었어요', 'bad'); queue.length = 0; }
+      }
     } catch (e) {}
+    doneN++; $('bi').style.width = Math.round(doneN / totN * 100) + '%';
   }
   running = false;
-  if (okN) $('msg').textContent = okN + '장을 올렸어요. (원본 ' + (inSum / 1048576).toFixed(1) + 'MB → ' + (outSum / 1048576).toFixed(1) + 'MB로 줄임)';
-  okN = totN = inSum = outSum = 0; list();
+  $('msg').textContent = okN ? okN + '장을 올렸어요 (원본 ' + (inSum / 1048576).toFixed(1) + 'MB → ' + (outSum / 1048576).toFixed(1) + 'MB로 줄임)' : '올리지 못했어요';
+  okN = totN = doneN = inSum = outSum = 0; setTimeout(() => { $('bar').style.display = 'none'; $('bi').style.width = '0'; }, 800); list();
 }
-function add(files) {
-  const fs = [...files].filter(f => f.type.startsWith('image/'));
-  if (!fs.length) return;
-  totN += fs.length; queue.push(...fs); run();
-}
+function add(files) { const fs = [...files].filter(f => f.type.startsWith('image/')); if (!fs.length) return; totN += fs.length; queue.push(...fs); run(); }
+$('pick').onclick = () => $('files').click();
 $('files').onchange = () => { add($('files').files); $('files').value = ''; };
-document.addEventListener('paste', e => add([...(e.clipboardData ? e.clipboardData.files : [])]));
+document.addEventListener('paste', e => add(e.clipboardData ? e.clipboardData.files : []));
 const dz = $('drop');
-['dragover', 'dragenter'].forEach(n => dz.addEventListener(n, e => { e.preventDefault(); dz.style.background = '#ffffff18'; }));
-['dragleave', 'drop'].forEach(n => dz.addEventListener(n, e => { e.preventDefault(); dz.style.background = ''; }));
+['dragover', 'dragenter'].forEach(n => dz.addEventListener(n, e => { e.preventDefault(); dz.classList.add('on'); }));
+['dragleave', 'drop'].forEach(n => dz.addEventListener(n, e => { e.preventDefault(); dz.classList.remove('on'); }));
 dz.addEventListener('drop', e => add(e.dataTransfer.files));
 $('delall').onclick = async () => { if (confirm('저장된 사진을 모두 지울까요?')) { await fetch('/pdelall' + q, {method: 'POST'}); list(); } };
 list();
+if (location.hash.length > 1 && document.getElementById('s-' + location.hash.slice(1))) tab(location.hash.slice(1));
 </script>
 )HTML";
+
+static const char PAGE_SAVED[] = R"HTML(<div class="alert" style="background:#12301f;border-color:#2b8a5a">저장했어요. 디스플레이에 바로 적용됩니다.</div>
+<p style="text-align:center;margin-top:16px"><a href="javascript:history.back()">← 돌아가기</a></p>
+)HTML";
+
+static const char PAGE_BAD[] = R"HTML(<div class="alert">비밀번호가 맞지 않아요.<br><span class="hint">디스플레이 [설정] 화면의 4자리 숫자를 다시 확인해 주세요.</span></div>
+<p style="text-align:center;margin-top:16px"><a href="/">← 다시 입력</a></p>
+)HTML";
+
+static const char PAGE_TAIL[] = "</div></body></html>";

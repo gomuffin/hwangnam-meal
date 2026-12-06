@@ -1547,6 +1547,20 @@ static void handleRoot() {
   doc["pin"] = setPin;
   doc["cal"] = cfgCal;
   doc["news"] = cfgNews;
+  doc["ver"] = FW_VERSION;
+  doc["ssid"] = wifiSsid;
+  doc["ip"] = WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : String("");
+  doc["w"] = ui::W;
+  doc["h"] = ui::H;
+  doc["fi"] = cfgFrInt;
+  doc["fr"] = cfgFrRand;
+  doc["fa"] = cfgFrAuto;
+  doc["bd"] = cfgBuddy;
+  doc["na"] = cfgNightAuto;
+  doc["ns"] = cfgNightS;
+  doc["ne"] = cfgNightE;
+  doc["md"] = cfgMood;
+  doc["ml"] = cfgMoodLv;
   doc["wname"] = cfgWxName;
   doc["wlat"] = String(cfgWxLat, 4);
   doc["wlon"] = String(cfgWxLon, 4);
@@ -1568,6 +1582,7 @@ static void handleRoot() {
   replaceAll(form, "/*CFG*/", json);
   sendPage(200, form.c_str());
 }
+static void applyFrameForm();
 static void handleSave() {
   lastInteract = millis();
   if (server.arg("pin") != setPin) { sendPage(403, PAGE_BAD); return; }
@@ -1619,10 +1634,11 @@ static void handleSave() {
   prefs.putInt("count", count);
   prefs.putString("names", names.c_str());
   prefs.putString("links", links.c_str());
+  applyFrameForm();
   loadConfig();
   pickReset();
   schedOk[0] = schedOk[1] = false;
-  sendPage(200, PAGE_SAVED);
+  server.send(200, "text/plain", invChanged ? "RESTART" : "OK");
   if (invChanged) {  // 화면 신호 설정은 다시 켜야 적용됨
     delay(800);
     ESP.restart();
@@ -1640,27 +1656,9 @@ static String safePhotoName(const String& raw) {
   if (n.length() == 0) return "";
   return n + ".jpg";
 }
-static void handlePhotos() {
-  lastInteract = millis();
-  if (!pinOk()) { sendPage(403, PAGE_BAD); return; }
-  JsonDocument doc;
-  doc["pin"] = setPin;
-  doc["w"] = ui::W;
-  doc["h"] = ui::H;
-  doc["fi"] = cfgFrInt;
-  doc["bd"] = cfgBuddy;
-  doc["fr"] = cfgFrRand;
-  doc["fa"] = cfgFrAuto;
-  doc["na"] = cfgNightAuto;
-  doc["ns"] = cfgNightS;
-  doc["ne"] = cfgNightE;
-  doc["md"] = cfgMood;
-  doc["ml"] = cfgMoodLv;
-  std::string json;
-  serializeJson(doc, json);
-  std::string form = PAGE_PHOTOS;
-  replaceAll(form, "/*CFG*/", json);
-  sendPage(200, form.c_str());
+static void handlePhotos() {  // 예전 주소는 설정 페이지의 [액자] 탭으로 보냄
+  server.sendHeader("Location", String("/?pin=") + setPin + "#frame");
+  server.send(302, "text/plain", "");
 }
 static void handlePhotoList() {
   lastInteract = millis();
@@ -1736,9 +1734,7 @@ static void handlePhotoUploadDone() {
   if (upOk) server.send(200, "text/plain", "ok");
   else server.send(507, "text/plain", "full");
 }
-static void handleFrameSave() {
-  lastInteract = millis();
-  if (!pinOk()) { sendPage(403, PAGE_BAD); return; }
+static void applyFrameForm() {
   prefs.putInt("fint", constrain(server.arg("fi").toInt(), 3, 3600));
   prefs.putInt("bdmin", constrain(server.arg("bd").toInt(), 0, 120));
   prefs.putBool("frand", server.hasArg("fr"));
@@ -1748,6 +1744,11 @@ static void handleFrameSave() {
   prefs.putInt("nE", constrain(server.arg("ne").toInt(), 0, 23));
   prefs.putInt("mood", constrain(server.arg("md").toInt(), 0, 3));
   prefs.putInt("mlv", constrain(server.arg("ml").toInt(), 1, 5));
+}
+static void handleFrameSave() {
+  lastInteract = millis();
+  if (!pinOk()) { sendPage(403, PAGE_BAD); return; }
+  applyFrameForm();
   loadFrameCfg();
   sendPage(200, PAGE_SAVED);
 }
