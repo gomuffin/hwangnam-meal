@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
-      - run: pip install pyinstaller mss pillow
+      - run: pip install pyinstaller mss pillow pyserial
       - run: pyinstaller --onefile --windowed --name HwangnamScreen tools/pc/hwangnam_screen.py
       - uses: softprops/action-gh-release@v2
         with:

@@ -1673,6 +1673,13 @@ static void gameTick() {
 static void sendOpenUrl(const std::string& url) {
   Serial.print("\n@OPEN ");
   Serial.println(url.c_str());
+  if (WiFi.status() == WL_CONNECTED) {  // 같은 Wi-Fi의 PC 프로그램에도 알림(USB가 없어도 열림)
+    WiFiUDP u;
+    u.beginPacket(IPAddress(255, 255, 255, 255), 8767);
+    u.print("HMOPEN ");
+    u.print(url.c_str());
+    u.endPacket();
+  }
 }
 
 // ---------------- 설정 웹페이지 ----------------

@@ -2,6 +2,11 @@
 import io, os, shutil, socket, struct, subprocess, threading, time, webbrowser, tkinter as tk
 from tkinter import ttk, messagebox
 import mss
+try:
+    import serial
+    import serial.tools.list_ports as lp
+except Exception:
+    serial = None
 from PIL import Image
 
 PORT, DPORT = 8765, 8766
@@ -55,6 +60,68 @@ def discover(timeout=1.5):
     return found
 
 
+_last = [0.0, ""]
+
+
+def open_url_safe(url, say=None):
+    url = url.strip()
+    if not (url.startswith("http://") or url.startswith("https://")):
+        return
+    if url == _last[1] and time.time() - _last[0] < 3:  # USB와 Wi-Fi로 같은 신호가 두 번 와도 한 번만
+        return
+    _last[0], _last[1] = time.time(), url
+    webbrowser.open(url)
+    if say:
+        say("열었어요: " + url[:40])
+
+
+def udp_listener(say):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        s.bind(("", 8767))
+    except OSError:
+        return
+    while True:
+        try:
+            d, a = s.recvfrom(1024)
+            t = d.decode("utf-8", "ignore")
+            if t.startswith("HMOPEN "):
+                open_url_safe(t[7:], say)
+        except Exception:
+            time.sleep(0.5)
+
+
+def serial_listener(say):
+    """USB로 꽂힌 디스플레이가 보내는 '@OPEN 주소'를 받아 엶"""
+    if serial is None:
+        return
+    port, ser = None, None
+    while True:
+        try:
+            if ser is None:
+                for p in lp.comports():
+                    if p.vid in (0x1A86, 0x10C4, 0x0403, 0x303A):  # CH34x, CP210x, FTDI, Espressif
+                        try:
+                            ser = serial.Serial(p.device, 115200, timeout=0.5)
+                            break
+                        except Exception:
+                            ser = None
+                if ser is None:
+                    time.sleep(3)
+                    continue
+            line = ser.readline().decode("utf-8", "ignore").strip()
+            if line.startswith("@OPEN "):
+                open_url_safe(line[6:], say)
+        except Exception:
+            try:
+                ser.close()
+            except Exception:
+                pass
+            ser = None
+            time.sleep(2)
+
+
 class App:
     def __init__(self, root):
         self.root = root
@@ -98,12 +165,14 @@ class App:
         ttk.Label(f, text="주소를 적으면 그 사이트를 열어서 보내요 (비우면 위에서 고른 화면)", foreground="#666").grid(row=7, column=0, columnspan=3, sticky="w")
         self.btn = ttk.Button(f, text="보내기 시작", command=self.toggle)
         self.btn.grid(row=8, column=0, columnspan=3, pady=12, sticky="we")
-        self.st = ttk.Label(f, text="디스플레이 메뉴에서 'PC화면'을 먼저 여세요.")
+        self.st = ttk.Label(f, text="이 창을 켜 두면 디스플레이의 [바로가기]로 사이트가 열려요.")
         self.st.grid(row=9, column=0, columnspan=3, sticky="w")
         f.columnconfigure(1, weight=1)
         self.run = False
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.after(300, self.find)
+        threading.Thread(target=udp_listener, args=(self.say,), daemon=True).start()
+        threading.Thread(target=serial_listener, args=(self.say,), daemon=True).start()
 
     def find(self):
         self.st["text"] = "찾는 중…"
