@@ -113,7 +113,7 @@ static const char PAGE_FORM[] = R"HTML(<header class="top"><div class="brand"><b
 <div class="f"><span class="l">가만히 두면 자동으로 액자 시작</span><select name="fa" id="fa"><option value="0">사용 안 함</option><option value="1">1분 뒤</option><option value="3">3분 뒤</option><option value="5">5분 뒤</option><option value="10">10분 뒤</option><option value="30">30분 뒤</option></select></div>
 <div class="tg"><div><b>섞어서 보이기</b><small>사진 순서를 무작위로 합니다</small></div><label class="sw"><input type="checkbox" name="fr" id="fr"><i></i></label></div></div>
 <div class="card"><h2>🐣 대기 화면 (데스크 버디)</h2>
-<p class="hint">가만히 두면 귀여운 눈 캐릭터가 나타나고, 화면을 누르면 급식 화면으로 돌아갑니다.</p>
+<p class="hint">어떤 메뉴에서든 가만히 두면 귀여운 눈 캐릭터가 나타나고, 화면을 누르면 첫 화면으로 돌아갑니다. (타이머·게임 중, Wi-Fi 입력 중에는 나오지 않아요)</p>
 <select name="bd" id="bd"><option value="0">사용 안 함</option><option value="1">1분 뒤</option><option value="3">3분 뒤</option><option value="5">5분 뒤</option><option value="10">10분 뒤</option><option value="30">30분 뒤</option></select></div>
 <div class="card"><h2>🌙 밤 무드등</h2>
 <div class="tg" style="border-top:0;margin-top:0;padding-top:4px"><div><b>밤에는 무드등으로</b><small>밤이 되면 사진 대신 무드등이 켜집니다</small></div><label class="sw"><input type="checkbox" name="na" id="na"><i></i></label></div>
@@ -132,6 +132,9 @@ static const char PAGE_FORM[] = R"HTML(<header class="top"><div class="brand"><b
 <div id="links"></div></div>
 </section>
 <section class="sec" id="s-screen">
+<div class="card"><h2>🏠 첫 화면</h2>
+<p class="hint">기기를 켰을 때, 그리고 아무도 만지지 않아 처음으로 돌아갈 때 보여 줄 화면입니다.</p>
+<select name="st" id="st0"><option value="0">오늘의 급식</option><option value="1">메뉴 (타일 화면)</option><option value="2">시계</option><option value="3">날씨</option><option value="4">사진 액자</option><option value="5">데스크 버디</option></select></div>
 <div class="card"><h2>🖥️ 화면</h2>
 <div class="tg" style="border-top:0;margin-top:0;padding-top:4px"><div><b>화면 신호 반전</b><small>화면에 작은 점이 자글자글 반짝일 때만 켜 보세요. 저장하면 디스플레이가 다시 켜집니다.</small></div><label class="sw"><input type="checkbox" name="inv" id="inv"><i></i></label></div></div>
 <div class="card"><h2>ℹ️ 기기 정보</h2><dl class="kv" style="margin-top:10px"><dt>펌웨어</dt><dd id="iv"></dd><dt>Wi-Fi</dt><dd id="iw"></dd><dt>주소</dt><dd id="ia"></dd><dt>화면 크기</dt><dd id="is"></dd></dl></div>
@@ -158,7 +161,7 @@ $('ver').textContent = 'v' + C.ver;
 $('iv').textContent = C.ver; $('iw').textContent = C.ssid || '(연결 안 됨)'; $('ia').textContent = C.ip || '-'; $('is').textContent = C.w + ' × ' + C.h;
 $('cal').value = C.cal; $('news').value = C.news; $('inv').checked = !!C.inv; $('count').value = C.count; $('names').value = C.names;
 for (const id of ['ns', 'ne']) for (let h = 0; h < 24; h++) { const o = document.createElement('option'); o.value = h; o.textContent = h + '시'; $(id).append(o); }
-$('fi').value = C.fi; $('fr').checked = !!C.fr; $('fa').value = C.fa; $('bd').value = C.bd; $('na').checked = !!C.na;
+$('fi').value = C.fi; $('fr').checked = !!C.fr; $('fa').value = C.fa; $('bd').value = C.bd; $('st0').value = C.st; $('na').checked = !!C.na;
 $('ns').value = C.ns; $('ne').value = C.ne; $('md').value = C.md; $('ml').value = C.ml;
 const MOODS = ['linear-gradient(90deg,#ff7a1e,#ff9637,#ffbe64)', 'linear-gradient(90deg,#4628a0,#ff5e62,#ffaa5a)', 'linear-gradient(90deg,#3bd5a0,#4aa8ff,#a56bff)', 'linear-gradient(90deg,#6e8ceb,#aac3ff,#ebf0ff)'];
 function sw() { $('msw').style.background = MOODS[+$('md').value]; }

@@ -129,6 +129,7 @@ static void openArticle(int idx);
 static void drawNews(const std::string& msg);
 static void sendOpenUrl(const std::string& url);
 static void goMeal();
+static void goStart();
 static void leaveApps();
 
 enum AppState { ST_BOOT, ST_NEED_WIFI, ST_CONNECTING, ST_LOADING, ST_SHOW, ST_ERROR };
@@ -614,6 +615,7 @@ static bool fsReady = false, frMood = false, frEmpty = false;
 static std::vector<String> frFiles;
 static int frIdx = -1;
 static uint32_t frNextAt = 0, frMoodAt = 0;
+static int cfgStart = 0;  // 첫 화면: 0 급식, 1 메뉴, 2 시계, 3 날씨, 4 사진 액자, 5 버디
 static int cfgBuddy = 5;  // 대기 화면(데스크 버디)이 나타나기까지 분(0=사용 안 함)
 static int cfgFrInt = 10, cfgFrAuto = 0, cfgNightS = 21, cfgNightE = 6, cfgMood = 0, cfgMoodLv = 3;
 static bool cfgFrRand = false, cfgNightAuto = true;
@@ -621,6 +623,7 @@ static const int FR_MAX = 100, FR_STEPS = 9;
 
 static void loadFrameCfg() {
   cfgBuddy = constrain(prefs.getInt("bdmin", 5), 0, 120);
+  cfgStart = constrain(prefs.getInt("start", 0), 0, 5);
   cfgFrInt = constrain(prefs.getInt("fint", 10), 3, 3600);
   cfgFrRand = prefs.getBool("frand", false);
   cfgFrAuto = constrain(prefs.getInt("fauto", 0), 0, 120);
@@ -932,7 +935,7 @@ static void wfOpen() {
 }
 static void wifiLoop(bool tap, int tx, int ty, bool home) {
   if (home) { openApp(APP_HOME); return; }
-  if (!tap) { if (millis() - lastInteract > 300000UL) goMeal(); return; }
+  if (!tap) { if (millis() - lastInteract > 300000UL) goStart(); return; }
   lastInteract = millis();
   if (wfStage == 0) {
     int pagesN = ((int)wfNets.size() + ui::WF_PER_PAGE - 1) / ui::WF_PER_PAGE;
@@ -1515,7 +1518,7 @@ static void gameTick() {
   copyAll(frame, base);
   gm.render(*frame);
   presentAll();
-  if (gm.state != game::PLAY && millis() - lastInteract > 120000UL) goMeal();
+  if (gm.state != game::PLAY && millis() - lastInteract > 120000UL) goStart();
 }
 
 // ---------------- 바로가기 ----------------
@@ -1556,6 +1559,7 @@ static void handleRoot() {
   doc["fr"] = cfgFrRand;
   doc["fa"] = cfgFrAuto;
   doc["bd"] = cfgBuddy;
+  doc["st"] = cfgStart;
   doc["na"] = cfgNightAuto;
   doc["ns"] = cfgNightS;
   doc["ne"] = cfgNightE;
@@ -1737,6 +1741,7 @@ static void handlePhotoUploadDone() {
 static void applyFrameForm() {
   prefs.putInt("fint", constrain(server.arg("fi").toInt(), 3, 3600));
   prefs.putInt("bdmin", constrain(server.arg("bd").toInt(), 0, 120));
+  if (server.hasArg("st")) prefs.putInt("start", constrain(server.arg("st").toInt(), 0, 5));
   prefs.putBool("frand", server.hasArg("fr"));
   prefs.putInt("fauto", constrain(server.arg("fa").toInt(), 0, 120));
   prefs.putBool("nauto", server.hasArg("na"));
@@ -1806,8 +1811,32 @@ static void goMeal() {
     startConnect();
   }
 }
+// 첫 화면(설정에서 고름)으로 돌아감. 가만히 있다가 돌아갈 때는 "입력 없음" 시간을 이어 가서 버디가 제때 나오게 함
+static void goStart() {
+  uint32_t li = lastInteract;
+  App target = APP_MEAL;
+  switch (cfgStart) {
+    case 1: target = APP_HOME; break;
+    case 2: target = APP_CLOCK; break;
+    case 3: target = APP_WEATHER; break;
+    case 4: target = APP_FRAME; break;
+    case 5: target = APP_BUDDY; break;
+    default: break;
+  }
+  if (target == APP_MEAL) { goMeal(); return; }
+  if (app == target) return;
+  openApp(target);
+  lastInteract = li;
+}
+static bool buddyAllowedHere() {
+  if (app == APP_BUDDY || app == APP_FRAME || app == APP_SETTINGS || app == APP_GAME) return false;
+  if (app == APP_TIMER && (tmRunning || tmDone)) return false;
+  if (app == APP_WIFI && wfStage > 0) return false;
+  return true;
+}
 static void appLoop() {
   if (app == APP_GAME) { gameTick(); return; }
+  if (buddyAllowedHere() && buddyDue()) { openApp(APP_BUDDY); return; }  // 어느 메뉴에서든 입력이 없으면 버디
   int tx = 0, ty = 0;
   bool tap = waitTap(tx, ty);
   const ui::Btn hb = ui::HOME_BTN;
@@ -1837,18 +1866,18 @@ static void appLoop() {
       }
       struct tm t;
       if (localNow(t) && t.tm_min != homeMinute) drawHome();
-      if (idle > 90000UL) goMeal();
+      if (idle > 90000UL) goStart();
       break;
     }
     case APP_TIMER:
       timerLoop(tap, tx, ty, home);
-      if (app == APP_TIMER && !tmRunning && !tmDone && millis() - lastInteract > 120000UL) goMeal();
+      if (app == APP_TIMER && !tmRunning && !tmDone && millis() - lastInteract > 120000UL) goStart();
       break;
     case APP_SCHED: {
       const ui::Btn b = ui::SC_TOGGLE;
       if (home) openApp(APP_HOME);
       else if (tap && ui::hit(b, tx, ty)) { schedTomorrow = !schedTomorrow; loadSched(); }
-      else if (idle > 90000UL) goMeal();
+      else if (idle > 90000UL) goStart();
       break;
     }
     case APP_PICK: {
@@ -1857,7 +1886,7 @@ static void appLoop() {
       else if (tap && ui::hit(bg, tx, ty)) pickRun();
       else if (tap && ui::hit(br, tx, ty)) { pickReset(); drawPickFull(false); }
       else if (tap && ui::hit(bm, tx, ty)) { pickNoRepeat = !pickNoRepeat; pickReset(); drawPickFull(false); }
-      else if (idle > 180000UL) goMeal();
+      else if (idle > 180000UL) goStart();
       break;
     }
     case APP_LINKS:
@@ -1874,14 +1903,14 @@ static void appLoop() {
           return;
         }
       }
-      if (idle > 90000UL) goMeal();
+      if (idle > 90000UL) goStart();
       break;
     case APP_QR:
       if (tap) {
         if (qrBack == APP_NEWS) { app = APP_NEWS; lastInteract = millis(); drawNews(""); }
         else if (qrBack == APP_ARTICLE) { app = APP_ARTICLE; lastInteract = millis(); drawArticle(); }
         else openApp(APP_LINKS);
-      } else if (idle > 120000UL) goMeal();
+      } else if (idle > 120000UL) goStart();
       break;
     case APP_NEWS: {
       const ui::Btn bp = ui::NEWS_PREV, bn = ui::NEWS_NEXT;
@@ -1897,7 +1926,7 @@ static void appLoop() {
           return;
         }
       }
-      if (idle > 180000UL) goMeal();
+      if (idle > 180000UL) goStart();
       break;
     }
     case APP_WEATHER: {
@@ -1913,7 +1942,7 @@ static void appLoop() {
           else drawWeather("");
         }
       }
-      if (idle > 300000UL) goMeal();
+      if (idle > 300000UL) goStart();
       break;
     }
     case APP_ARTICLE: {
@@ -1922,7 +1951,7 @@ static void appLoop() {
       else if (tap && ui::hit(ui::artBtn(1), tx, ty)) { if (artPage > 0) { artPage--; drawArticle(); } }
       else if (tap && ui::hit(ui::artBtn(2), tx, ty)) { if (artPage + 1 < (int)artPages.size()) { artPage++; drawArticle(); } }
       else if (tap && ui::hit(ui::artBtn(3), tx, ty)) openNewsQR(artIdx, APP_ARTICLE);
-      else if (idle > 300000UL) goMeal();
+      else if (idle > 300000UL) goStart();
       break;
     }
     case APP_CLOCK: {  // 시계는 다른 화면으로 저절로 돌아가지 않음
@@ -1948,8 +1977,8 @@ static void appLoop() {
     case APP_WIFI:
       wifiLoop(tap, tx, ty, home);
       break;
-    case APP_BUDDY:  // 대기 화면: 화면을 누르면 원래 화면(급식)으로
-      if (tap) { goMeal(); break; }
+    case APP_BUDDY:  // 대기 화면: 화면을 누르면 첫 화면으로
+      if (tap) { lastInteract = millis(); if (cfgStart == 5) goMeal(); else goStart(); break; }
       buddyTick();
       break;
     case APP_FRAME:  // 화면을 누르면 메뉴로
@@ -1959,7 +1988,7 @@ static void appLoop() {
     case APP_SETTINGS:
       if (serverOn) server.handleClient();
       if (home) openApp(APP_HOME);
-      else if (idle > 600000UL) goMeal();
+      else if (idle > 600000UL) goStart();
       break;
     default: break;
   }
@@ -2078,6 +2107,10 @@ void loop() {
         int step = homePage > curPage ? 1 : -1;
         while (curPage != homePage) slideTo(curPage, curPage + step, 0);
         lastInteract = millis();
+      }
+      {
+        static bool bootStartDone = false;  // 켠 직후 한 번만 첫 화면으로
+        if (!bootStartDone) { bootStartDone = true; if (cfgStart != 0) { goStart(); break; } }
       }
       if (frameAutoDue()) { openApp(APP_FRAME); break; }
       if (buddyDue()) { openApp(APP_BUDDY); break; }
