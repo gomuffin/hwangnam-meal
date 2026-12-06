@@ -82,6 +82,13 @@ jobs:
               0x10000 build${B}/HwangnamMeal.ino.bin
             printf '{\n  "name": "황남초 급식 디스플레이 (%s인치)",\n  "version": "%s",\n  "home_assistant_domain": "",\n  "new_install_prompt_erase": true,\n  "new_install_improv_wait_time": 20,\n  "builds": [ { "chipFamily": "ESP32-S3", "parts": [ { "path": "hwangnam-meal-%sinch.bin", "offset": 0 } ] } ]\n}\n' "$B" "$VERSION" "$B" > _site/manifest-${B}inch.json
           done
+          python -m esptool --chip esp32c3 merge_bin -o _site/hwangnam-remote.bin \
+            --flash_mode keep --flash_freq keep --flash_size 4MB \
+            0x0 buildrc/HwangnamRemote.ino.bootloader.bin \
+            0x8000 buildrc/HwangnamRemote.ino.partitions.bin \
+            0xe000 "$BOOT_APP0" \
+            0x10000 buildrc/HwangnamRemote.ino.bin
+          printf '{\n  "name": "황남초 무선 리모컨 (ESP32-C3)",\n  "version": "%s",\n  "new_install_prompt_erase": false,\n  "builds": [ { "chipFamily": "ESP32-C3", "parts": [ { "path": "hwangnam-remote.bin", "offset": 0 } ] } ]\n}\n' "$VERSION" > _site/manifest-remote.json
           cp _site/manifest-7inch.json _site/manifest.json
           cat _site/manifest-4inch.json
           ls -la _site
