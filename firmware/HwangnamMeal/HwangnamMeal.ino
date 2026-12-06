@@ -634,6 +634,7 @@ static volatile uint32_t remRxAll = 0, remRxOk = 0, remRxAt = 0;
 static volatile uint16_t remLastCode = 0;
 static volatile uint8_t wfLastReason = 0;
 static volatile uint16_t wfDrops = 0;
+static volatile bool remReinit = false;
 static int cfgStart = 0;  // 첫 화면: 0 급식, 1 메뉴, 2 시계, 3 날씨, 4 사진 액자, 5 버디, 6 한마디
 static int cfgBuddy = 5;  // 대기 화면(데스크 버디)이 나타나기까지 분(0=사용 안 함)
 static int cfgFrInt = 10, cfgFrAuto = 0, cfgNightS = 21, cfgNightE = 6, cfgMood = 0, cfgMoodLv = 3;
@@ -2179,6 +2180,7 @@ static void onRemoteRecv(const esp_now_recv_info_t*, const uint8_t* d, int len) 
   if (p.seq != remLastSeq || now - remLastAt > 700) { remLastSeq = p.seq; remLastAt = now; remKey = p.key; }
 }
 static void remoteInit() {
+  esp_now_deinit();
   if (esp_now_init() != ESP_OK) return;
   esp_now_register_recv_cb(onRemoteRecv);
   esp_now_peer_info_t peer = {};
@@ -2252,6 +2254,7 @@ static void handleRemoteKey(int k) {
 }
 // 한 번 정한 Wi-Fi는 끊기면 화면 변화 없이 조용히 다시 연결함
 static void onWifiEvent(arduino_event_id_t ev, arduino_event_info_t info) {
+  if (ev == ARDUINO_EVENT_WIFI_STA_START) remReinit = true;  // Wi-Fi를 껐다 켜면 무선 리모컨 수신도 다시 켜야 함
   if (ev == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) { wfLastReason = info.wifi_sta_disconnected.reason; wfDrops++; }
 }
 static void wifiKeeper() {
@@ -2276,6 +2279,7 @@ static void wifiKeeper() {
   }
 }
 static void remotePoll() {
+  if (remReinit) { remReinit = false; remoteInit(); }
   if (remAck) {
     remAck = false;
     RemPkt a = {'H', 'M', 'A', 0, remAckSeq, (uint16_t)cfgRemCode};
