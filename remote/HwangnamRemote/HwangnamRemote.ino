@@ -15,7 +15,7 @@
 
 #if !ARDUINO_USB_CDC_ON_BOOT && defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 1
 #include "HWCDC.h"
-extern HWCDC HWCDCSerial;
+static HWCDC usbSer;
 #define HAS_USBSER 1  // 내장 USB 단자(HWCDC)도 함께 듣기
 #endif
 
@@ -76,7 +76,7 @@ static String lineUart, lineUsb;
 static void reply(const String& s) {
   Serial.println(s);
 #ifdef HAS_USBSER
-  HWCDCSerial.println(s);
+  usbSer.println(s);
 #endif
 }
 static String cfgString() {
@@ -122,7 +122,7 @@ static void pollSerial(Stream& s, String& buf) {
 void setup() {
   Serial.begin(115200);
 #ifdef HAS_USBSER
-  HWCDCSerial.begin();
+  usbSer.begin();
 #endif
   prefs.begin("remote", false);
   pairCode = (uint16_t)constrain(prefs.getInt("code", 1234), 0, 9999);
@@ -144,7 +144,7 @@ void setup() {
 void loop() {
   pollSerial(Serial, lineUart);
 #ifdef HAS_USBSER
-  pollSerial(HWCDCSerial, lineUsb);
+  pollSerial(usbSer, lineUsb);
 #endif
   for (int i = 0; i < 6; i++) {
     bool down = digitalRead(btnPins[i]) == LOW;
