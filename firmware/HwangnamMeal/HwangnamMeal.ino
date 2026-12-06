@@ -30,6 +30,8 @@
 #include "weather.h"
 #include "buddy.h"
 #include "quote.h"
+#include "pcview.h"
+#include <WiFiUdp.h>
 #include "quotes.h"
 #include "wifi_ui.h"
 #include "webpage.h"
@@ -66,7 +68,7 @@ std::vector<Page> pages;
 int curPage = 0, homePage = 0, builtDay = -1;
 
 // 메뉴에서 여는 앱
-enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS, APP_NEWS, APP_GAME, APP_ARTICLE, APP_CLOCK, APP_FRAME, APP_WEATHER, APP_BUDDY, APP_WIFI, APP_QUOTE };
+enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS, APP_NEWS, APP_GAME, APP_ARTICLE, APP_CLOCK, APP_FRAME, APP_WEATHER, APP_BUDDY, APP_WIFI, APP_QUOTE, APP_PCVIEW };
 App app = APP_MEAL;
 int homeMinute = -1, lastBright = -1, clockSec = -1, clockStyle = 0;
 App qrBack = APP_LINKS;              // QR 화면에서 돌아갈 곳
@@ -627,6 +629,8 @@ static std::vector<String> frFiles;
 static int frIdx = -1;
 static uint32_t frNextAt = 0, frMoodAt = 0;
 static int cfgRemCode = 1234;  // 무선 리모컨 코드(0=끔)
+static volatile uint32_t remRxAll = 0, remRxOk = 0, remRxAt = 0;
+static volatile uint16_t remLastCode = 0;
 static int cfgStart = 0;  // 첫 화면: 0 급식, 1 메뉴, 2 시계, 3 날씨, 4 사진 액자, 5 버디, 6 한마디
 static int cfgBuddy = 5;  // 대기 화면(데스크 버디)이 나타나기까지 분(0=사용 안 함)
 static int cfgFrInt = 10, cfgFrAuto = 0, cfgNightS = 21, cfgNightE = 6, cfgMood = 0, cfgMoodLv = 3;
@@ -1406,6 +1410,92 @@ static void drawWeather(const std::string& msg) {
   ui::renderWeather(*frame, nowWday(), v, wxPage, msg, wxStamp());
   presentAll();
 }
+// ---------------- PC 화면 보기 ----------------
+// PC 프로그램이 TCP 8765로 [ 'H','S', 길이(4바이트) ][ JPEG ] 를 계속 보내면 그대로 띄움. UDP 8766 "HMSC?" 에는 크기를 알려 줌.
+static WiFiServer pcServer(8765);
+static WiFiUDP pcUdp;
+static WiFiClient pcCli;
+static uint8_t* pcBuf = nullptr;
+static const size_t PC_CAP = 400000;
+static size_t pcGot = 0, pcNeed = 0;
+static uint8_t pcHdr[6];
+static int pcHdrGot = 0;
+static uint32_t pcLastFrame = 0, pcOpenAt = 0;
+static bool pcLive = false;
+static String pcIp() { return WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : String(""); }
+static void pcDrawWait(const char* note) {
+  ui::renderPcWait(*frame, nowWday(), std::string(pcIp().c_str()), note);
+  presentAll();
+}
+static void pcResetParse() { pcHdrGot = 0; pcGot = 0; pcNeed = 0; }
+static void pcOpen() {
+  if (!pcBuf) pcBuf = (uint8_t*)heap_caps_malloc(PC_CAP, MALLOC_CAP_SPIRAM);
+  pcServer.begin();
+  pcUdp.begin(8766);
+  pcResetParse();
+  pcLive = false;
+  pcOpenAt = millis();
+  pcDrawWait(pcBuf ? "" : "메모리가 부족해요");
+}
+static void pcClose() {
+  if (pcCli) pcCli.stop();
+  pcServer.end();
+  pcUdp.stop();
+  if (pcBuf) { heap_caps_free(pcBuf); pcBuf = nullptr; }
+  pcLive = false;
+}
+static void pcTick(bool tap) {
+  if (tap && millis() - pcOpenAt > 1200) { openApp(APP_HOME); return; }
+  if (!pcBuf) return;
+  // 기기 찾기 응답
+  int pk = pcUdp.parsePacket();
+  if (pk > 0) {
+    char b[16] = {0};
+    pcUdp.read((uint8_t*)b, sizeof(b) - 1);
+    if (strncmp(b, "HMSC?", 5) == 0) {
+      pcUdp.beginPacket(pcUdp.remoteIP(), pcUdp.remotePort());
+      pcUdp.printf("HMSC!%d,%d", ui::W, ui::H);
+      pcUdp.endPacket();
+    }
+  }
+  if (!pcCli || !pcCli.connected()) {
+    if (pcLive) { pcLive = false; pcDrawWait("PC 연결이 끊겼어요"); }
+    WiFiClient c = pcServer.accept();
+    if (c) { pcCli = c; pcCli.setNoDelay(true); pcResetParse(); }
+    return;
+  }
+  int guard = 0;
+  while (pcCli.available() && guard++ < 64) {
+    if (pcHdrGot < 6) {
+      int r = pcCli.read(pcHdr + pcHdrGot, 6 - pcHdrGot);
+      if (r > 0) pcHdrGot += r;
+      if (pcHdrGot == 6) {
+        uint32_t n = pcHdr[2] | (pcHdr[3] << 8) | (pcHdr[4] << 16) | ((uint32_t)pcHdr[5] << 24);
+        if (pcHdr[0] != 'H' || pcHdr[1] != 'S' || n < 100 || n > PC_CAP) { pcCli.stop(); pcResetParse(); return; }
+        pcNeed = n;
+        pcGot = 0;
+      }
+      continue;
+    }
+    int avail = pcCli.available();
+    size_t want = pcNeed - pcGot;
+    int r = pcCli.read(pcBuf + pcGot, (size_t)avail < want ? avail : want);
+    if (r > 0) pcGot += r;
+    if (pcGot == pcNeed) {
+      bool backlog = pcCli.available() > 4000;  // 다음 그림이 벌써 도착했으면 이 그림은 건너뛰어 지연을 줄임
+      if (!backlog && frame->drawJpg(pcBuf, pcNeed, 0, 0, ui::W, ui::H)) {
+        presentAll();
+        pcLive = true;
+        pcLastFrame = millis();
+      }
+      pcHdrGot = 0;
+      pcGot = 0;
+      pcNeed = 0;
+    }
+  }
+  if (pcLive && millis() - pcLastFrame > 6000) { pcLive = false; pcDrawWait("PC에서 화면이 오지 않아요"); }
+}
+
 // ---------------- 오늘의 한마디 ----------------
 static int qtIdx = 0;
 static bool qtToday = true;
@@ -1709,6 +1799,13 @@ static void handlePhotos() {  // 예전 주소는 설정 페이지의 [액자] �
   server.sendHeader("Location", String("/?pin=") + setPin + "#frame");
   server.send(302, "text/plain", "");
 }
+static void handleRemoteInfo() {  // 설정 페이지에서 리모컨 신호가 들어오는지 확인용
+  if (!pinOk()) { server.send(403, "text/plain", "pin"); return; }
+  char b[160];
+  snprintf(b, sizeof b, "{\"all\":%u,\"ok\":%u,\"code\":%u,\"age\":%d,\"ch\":%d,\"my\":%d}", (unsigned)remRxAll, (unsigned)remRxOk, (unsigned)remLastCode,
+           remRxAt ? (int)((millis() - remRxAt) / 1000UL) : -1, (int)WiFi.channel(), cfgRemCode);
+  server.send(200, "application/json", b);
+}
 static void handlePhotoList() {
   lastInteract = millis();
   if (!pinOk()) { server.send(403, "text/plain", "pin"); return; }
@@ -1807,11 +1904,13 @@ static void handleFrameSave() {
 // ---------------- 앱 전환 ----------------
 static void leaveApps() {
   if (app == APP_FRAME) frLeave();
+  if (app == APP_PCVIEW) pcClose();
   if (serverOn) { server.stop(); serverOn = false; }
   app = APP_MEAL;
 }
 static void openApp(App a) {
   if (app == APP_FRAME && a != APP_FRAME) frLeave();
+  if (app == APP_PCVIEW && a != APP_PCVIEW) pcClose();
   if (a != APP_SETTINGS && serverOn) { server.stop(); serverOn = false; }
   app = a;
   lastInteract = millis();
@@ -1833,6 +1932,7 @@ static void openApp(App a) {
     case APP_FRAME: frStart(); break;
     case APP_BUDDY: buddyStart(); break;
     case APP_WIFI: wfOpen(); break;
+    case APP_PCVIEW: pcOpen(); break;
     case APP_QUOTE: quoteOpen(); break;
     case APP_SETTINGS:
       setPin = String(1000 + (int)random(9000L));
@@ -1877,7 +1977,7 @@ static void goStart() {
   lastInteract = li;
 }
 static bool buddyAllowedHere() {
-  if (app == APP_BUDDY || app == APP_FRAME || app == APP_SETTINGS || app == APP_GAME) return false;
+  if (app == APP_BUDDY || app == APP_FRAME || app == APP_SETTINGS || app == APP_GAME || app == APP_PCVIEW) return false;
   if (app == APP_TIMER && (tmRunning || tmDone)) return false;
   if (app == APP_WIFI && wfStage > 0) return false;
   return true;
@@ -1902,6 +2002,7 @@ static void appLoop() {
             case ui::MI_WEATHER: openApp(APP_WEATHER); break;
             case ui::MI_QUOTE: openApp(APP_QUOTE); break;
             case ui::MI_WIFI: openApp(APP_WIFI); break;
+            case ui::MI_PC: openApp(APP_PCVIEW); break;
             case ui::MI_CLOCK: openApp(APP_CLOCK); break;
             case ui::MI_FRAME: openApp(APP_FRAME); break;
             case ui::MI_TIMER: openApp(APP_TIMER); break;
@@ -2026,6 +2127,9 @@ static void appLoop() {
     case APP_WIFI:
       wifiLoop(tap, tx, ty, home);
       break;
+    case APP_PCVIEW:
+      pcTick(tap);
+      break;
     case APP_QUOTE:
       if (home) openApp(APP_HOME);
       else if (tap && ui::hit(ui::QT_TODAY, tx, ty)) { qtIdx = qtOfToday(); qtToday = true; drawQuote(); }
@@ -2063,7 +2167,9 @@ static void onRemoteRecv(const esp_now_recv_info_t*, const uint8_t* d, int len) 
   if (len != (int)sizeof(RemPkt)) return;
   RemPkt p;
   memcpy(&p, d, sizeof(p));
+  if (p.m0 == 'H' && p.m1 == 'M' && p.type == 'K') { remRxAll++; remLastCode = p.code; remRxAt = millis(); }
   if (p.m0 != 'H' || p.m1 != 'M' || p.type != 'K' || cfgRemCode == 0 || p.code != (uint16_t)cfgRemCode || p.key > 5) return;
+  remRxOk++;
   remAckSeq = p.seq;
   remAck = true;  // 리모컨이 채널을 찾도록 응답은 loop에서 보냄
   uint32_t now = millis();
@@ -2082,7 +2188,7 @@ static void remTap(const ui::Btn& b) { remTapX = b.x + b.w / 2; remTapY = b.y + 
 // 버튼 1 메뉴 | 2 급식 | 3 이전 | 4 다음 | 5 확인·실행 | 6 대기 화면(버디)
 static void handleRemoteKey(int k) {
   lastInteract = millis();
-  if (app == APP_BUDDY || app == APP_QR || (app == APP_TIMER && tmDone)) { remTapX = 1; remTapY = 1; return; }
+  if (app == APP_BUDDY || app == APP_QR || app == APP_PCVIEW || (app == APP_TIMER && tmDone)) { remTapX = 1; remTapY = 1; return; }
   if (app == APP_FRAME) {
     if ((k == 2 || k == 3) && !frMood && !frEmpty) frNextPhoto(false);
     else if (k == 1) goMeal();
@@ -2207,6 +2313,7 @@ void setup() {
   server.on("/save", HTTP_POST, handleSave);
   server.on("/photos", HTTP_GET, handlePhotos);
   server.on("/plist", HTTP_GET, handlePhotoList);
+  server.on("/rinfo", HTTP_GET, handleRemoteInfo);
   server.on("/pimg", HTTP_GET, handlePhotoImg);
   server.on("/pdel", HTTP_POST, handlePhotoDel);
   server.on("/pdelall", HTTP_POST, handlePhotoDelAll);

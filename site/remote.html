@@ -110,7 +110,7 @@ $('mon').onclick=async()=>{
       if(m[0]!=='HMDBG')continue;
       if(m[1]==='PRESS')logLine('● 버튼 '+m[2]+' 눌림 ('+m[3]+')');
       else if(m[1]==='ACK')logLine('   ✔ 디스플레이 응답 받음 (Wi-Fi 채널 '+m[2]+')');
-      else if(m[1]==='NOACK')logLine('   ✖ 디스플레이 응답 없음 → 코드·펌웨어·Wi-Fi 확인');
+      else if(m[1]==='NOACK')logLine('   ✖ 디스플레이 응답 없음 (전송 결과 '+(m[3]==='0'?'정상':'오류 '+m[3])+') → 디스플레이 설정 페이지 [화면·정보]의 무선 리모컨 수신 상태를 확인하세요');
       else if(m[1]==='ALIVE'&&Date.now()-beat>9000){beat=Date.now();logLine('리모컨 작동 중 · 코드 '+m[3]+' · 핀 '+m.slice(4).join(', '));}
     }}}catch(e){}
   try{await monReader.cancel();}catch(e){}

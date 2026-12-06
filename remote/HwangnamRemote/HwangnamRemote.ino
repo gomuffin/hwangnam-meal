@@ -33,6 +33,7 @@ static Preferences prefs;
 static volatile bool gotAck = false;
 static volatile uint8_t ackSeq = 0;
 static uint8_t seq = 0;
+static int lastErr = 0;
 static int chan = 1;
 static bool lastDown[6];
 static uint32_t downAt[6];
@@ -48,7 +49,7 @@ static bool trySend(int ch, uint8_t key) {
   esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE);
   RemPkt p = {'H', 'M', 'K', key, seq, pairCode};
   gotAck = false;
-  esp_now_send(BCAST, (const uint8_t*)&p, sizeof(p));
+  lastErr = esp_now_send(BCAST, (const uint8_t*)&p, sizeof(p));
   uint32_t t = millis();
   while (millis() - t < 80) {
     if (gotAck && ackSeq == seq) return true;
@@ -155,7 +156,7 @@ void loop() {
       downAt[i] = millis();
       reply("HMDBG,PRESS," + String(i + 1) + ",GPIO" + String(btnPins[i]));
       bool ok = sendKey(i);
-      reply(String("HMDBG,") + (ok ? "ACK," : "NOACK,") + String(chan));
+      reply(String("HMDBG,") + (ok ? "ACK," : "NOACK,") + String(chan) + "," + String(lastErr));
     }
     lastDown[i] = down;
   }

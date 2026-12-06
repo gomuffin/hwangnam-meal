@@ -137,7 +137,8 @@ static const char PAGE_FORM[] = R"HTML(<header class="top"><div class="brand"><b
 <select name="st" id="st0"><option value="0">오늘의 급식</option><option value="1">메뉴 (타일 화면)</option><option value="2">시계</option><option value="3">날씨</option><option value="4">사진 액자</option><option value="5">데스크 버디</option><option value="6">오늘의 한마디</option></select></div>
 <div class="card"><h2>🎮 무선 리모컨</h2>
 <p class="hint">ESP32-C3 리모컨 버튼으로 이 디스플레이를 조작합니다. 리모컨 스케치에 적은 <b>같은 4자리 숫자</b>를 넣으세요. 교실마다 다른 숫자를 쓰면 섞이지 않아요. 0이면 사용하지 않습니다.</p>
-<input name="rk" id="rk" type="number" min="0" max="9999" inputmode="numeric"></div>
+<input name="rk" id="rk" type="number" min="0" max="9999" inputmode="numeric">
+<div class="hint" id="rstat" style="margin-top:10px">수신 상태를 확인하는 중…</div></div>
 <div class="card"><h2>🖥️ 화면</h2>
 <div class="tg" style="border-top:0;margin-top:0;padding-top:4px"><div><b>화면 신호 반전</b><small>화면에 작은 점이 자글자글 반짝일 때만 켜 보세요. 저장하면 디스플레이가 다시 켜집니다.</small></div><label class="sw"><input type="checkbox" name="inv" id="inv"><i></i></label></div></div>
 <div class="card"><h2>ℹ️ 기기 정보</h2><dl class="kv" style="margin-top:10px"><dt>펌웨어</dt><dd id="iv"></dd><dt>Wi-Fi</dt><dd id="iw"></dd><dt>주소</dt><dd id="ia"></dd><dt>화면 크기</dt><dd id="is"></dd></dl></div>
@@ -277,6 +278,17 @@ dz.addEventListener('drop', e => add(e.dataTransfer.files));
 $('delall').onclick = async () => { if (confirm('저장된 사진을 모두 지울까요?')) { await fetch('/pdelall' + q, {method: 'POST'}); list(); } };
 list();
 if (location.hash.length > 1 && document.getElementById('s-' + location.hash.slice(1))) tab(location.hash.slice(1));
+
+async function rinfo() {
+  if (!document.getElementById('s-screen').classList.contains('on')) return;
+  try {
+    const r = await (await fetch('/rinfo' + q)).json(), e = $('rstat');
+    if (!r.all) e.innerHTML = '아직 리모컨 신호를 받지 못했어요. (디스플레이 Wi-Fi 채널 ' + r.ch + ') 리모컨 버튼을 눌러 보세요.';
+    else if (!r.ok) e.innerHTML = '신호는 오지만 <b style="color:var(--bad)">코드가 달라요</b>. 리모컨 코드 ' + r.code + ' ↔ 여기 ' + r.my + '. 같은 숫자로 맞춰 주세요.';
+    else e.innerHTML = '<b style="color:var(--ok)">리모컨 연결됨</b> · ' + r.ok + '번 받음 · 마지막 신호 ' + r.age + '초 전';
+  } catch (x) {}
+}
+setInterval(rinfo, 1500); rinfo();
 </script>
 )HTML";
 
