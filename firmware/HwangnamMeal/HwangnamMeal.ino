@@ -201,6 +201,7 @@ static bool connectBlocking(const String& ssid, const String& pass, uint32_t tim
   WiFi.disconnect(true);
   delay(100);
   WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
   WiFi.begin(ssid.c_str(), pass.c_str());
   uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < timeoutMs) {
@@ -918,7 +919,15 @@ static void wfScan() {
   statusWday = nowWday();
   showStatus(ui::ICON_SPINNER, "Wi-Fi 검색 중", "");
   WiFi.mode(WIFI_STA);
-  int n = WiFi.scanNetworks(false, false);
+  WiFi.setAutoReconnect(false);  // 옛 Wi-Fi에 다시 붙으려는 중이면 검색이 실패하므로 잠시 멈춤
+  WiFi.disconnect(false, false);
+  delay(300);
+  int n = WiFi.scanNetworks(false, true);
+  for (int t = 0; t < 3 && n <= 0; t++) {  // 실패하거나 0개면 잠시 뒤 다시
+    WiFi.scanDelete();
+    delay(700);
+    n = WiFi.scanNetworks(false, true);
+  }
   wfNets.clear();
   for (int i = 0; i < n; i++) {
     String name = WiFi.SSID(i);
