@@ -50,7 +50,7 @@ static bool trySend(int ch, uint8_t key) {
   gotAck = false;
   esp_now_send(BCAST, (const uint8_t*)&p, sizeof(p));
   uint32_t t = millis();
-  while (millis() - t < 45) {
+  while (millis() - t < 80) {
     if (gotAck && ackSeq == seq) return true;
     delay(1);
   }
@@ -58,7 +58,8 @@ static bool trySend(int ch, uint8_t key) {
 }
 
 // 디스플레이가 연결된 공유기 채널을 모르므로, 응답이 올 때까지 채널을 바꿔 가며 보냄
-static void sendKey(uint8_t key) {
+static void reply(const String& s);
+static bool sendKey(uint8_t key) {
   seq++;
   if (LED_PIN >= 0) digitalWrite(LED_PIN, HIGH);
   bool ok = trySend(chan, key) || trySend(chan, key);
@@ -67,12 +68,14 @@ static void sendKey(uint8_t key) {
     if (trySend(ch, key)) { chan = ch; ok = true; prefs.putInt("ch", chan); }
   }
   if (LED_PIN >= 0) digitalWrite(LED_PIN, LOW);
+  return ok;
 }
 
 // ---- 설치 사이트에서 USB 시리얼로 설정 ----
 //  HMGET                       → HMCFG,코드,핀1,...,핀6
 //  HMCFG,코드,핀1,...,핀6       → 저장 후 HMOK (다시 시작)
 static String lineUart, lineUsb;
+static uint32_t lastBeat = 0;
 static void reply(const String& s) {
   Serial.println(s);
 #ifdef HAS_USBSER
@@ -148,8 +151,14 @@ void loop() {
 #endif
   for (int i = 0; i < 6; i++) {
     bool down = digitalRead(btnPins[i]) == LOW;
-    if (down && !lastDown[i] && millis() - downAt[i] > 40) { downAt[i] = millis(); sendKey(i); }
+    if (down && !lastDown[i] && millis() - downAt[i] > 40) {
+      downAt[i] = millis();
+      reply("HMDBG,PRESS," + String(i + 1) + ",GPIO" + String(btnPins[i]));
+      bool ok = sendKey(i);
+      reply(String("HMDBG,") + (ok ? "ACK," : "NOACK,") + String(chan));
+    }
     lastDown[i] = down;
   }
+  if (millis() - lastBeat > 3000) { lastBeat = millis(); reply("HMDBG,ALIVE," + cfgString()); }
   delay(5);
 }

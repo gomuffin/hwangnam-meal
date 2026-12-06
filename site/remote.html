@@ -41,6 +41,12 @@ table{width:100%;border-collapse:collapse;font-size:14.5px}td{padding:7px 8px;bo
 <div id="msg"></div>
 <p style="font-size:13px">리모컨을 USB로 연결한 뒤 버튼을 누르면 포트를 고르는 창이 나옵니다. 저장하면 리모컨이 다시 시작합니다.</p></div>
 
+<div class="card"><h2><span class="n">3</span>점검 (버튼이 작동하는지 보기)</h2>
+<p>리모컨을 USB로 연결한 채 [점검 시작]을 누르고, 포트를 고른 뒤 버튼을 눌러 보세요. 눌림이 보이면 핀 연결이 맞고, <b>응답 받음</b>이 보이면 디스플레이까지 연결된 것입니다.</p>
+<button class="btn" id="mon">점검 시작</button>
+<pre id="log" style="margin:12px 0 0;padding:12px;border-radius:12px;background:#120d26;border:1px solid var(--line);min-height:120px;max-height:260px;overflow:auto;font:13px/1.6 ui-monospace,Consolas,monospace;white-space:pre-wrap;color:#cfe"></pre>
+<p style="font-size:13px">리모컨 응답이 없으면 아래 순서로 확인하세요. ① 눌림이 안 보임 → 버튼 핀 번호와 GND 연결 확인 ② 눌림은 보이는데 "디스플레이 응답 없음" → 디스플레이 펌웨어 최신 여부, 코드 숫자, 2.4GHz Wi-Fi 연결 확인.</p></div>
+
 <div class="card"><h2>버튼 기능</h2>
 <table><tr><td>버튼 1</td><td>메뉴</td></tr><tr><td>버튼 2</td><td>급식 화면</td></tr>
 <tr><td>버튼 3 / 4</td><td>이전 / 다음 (급식 페이지, 날씨, 뉴스, 타이머 −/+, 시계 모양, 액자 사진)</td></tr>
@@ -85,5 +91,30 @@ $('get').onclick=async()=>{
   const m=o.match(/HMCFG,(\d+),(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)/);
   if(m){$('code').value=m[1];for(let i=0;i<6;i++)$('p'+i).value=m[i+2];say('현재 설정을 불러왔어요.');}
   else say('리모컨 응답이 없어요.',1);
+};
+
+let monOn=false, monReader=null;
+function logLine(t){const l=$('log');l.textContent+=t+'\n';l.scrollTop=l.scrollHeight;}
+$('mon').onclick=async()=>{
+  if(monOn){monOn=false;try{await monReader.cancel();}catch(e){}return;}
+  if(!('serial' in navigator)){say('PC의 크롬 또는 엣지로 열어 주세요.',1);return;}
+  let port;try{port=await navigator.serial.requestPort();await port.open({baudRate:115200});}catch(e){return;}
+  monOn=true;$('mon').textContent='점검 끝내기';$('log').textContent='';logLine('연결됨. 리모컨 버튼을 눌러 보세요.');
+  const dec=new TextDecoderStream();port.readable.pipeTo(dec.writable).catch(()=>{});monReader=dec.readable.getReader();
+  let buf='',beat=0;
+  try{while(monOn){
+    const {value,done}=await monReader.read();if(done)break;buf+=value;
+    let i;while((i=buf.indexOf('\n'))>=0){
+      const ln=buf.slice(0,i).trim();buf=buf.slice(i+1);
+      const m=ln.split(',');
+      if(m[0]!=='HMDBG')continue;
+      if(m[1]==='PRESS')logLine('● 버튼 '+m[2]+' 눌림 ('+m[3]+')');
+      else if(m[1]==='ACK')logLine('   ✔ 디스플레이 응답 받음 (Wi-Fi 채널 '+m[2]+')');
+      else if(m[1]==='NOACK')logLine('   ✖ 디스플레이 응답 없음 → 코드·펌웨어·Wi-Fi 확인');
+      else if(m[1]==='ALIVE'&&Date.now()-beat>9000){beat=Date.now();logLine('리모컨 작동 중 · 코드 '+m[3]+' · 핀 '+m.slice(4).join(', '));}
+    }}}catch(e){}
+  try{await monReader.cancel();}catch(e){}
+  try{await port.close();}catch(e){}
+  monOn=false;$('mon').textContent='점검 시작';logLine('점검을 끝냈어요.');
 };
 </script></body></html>
