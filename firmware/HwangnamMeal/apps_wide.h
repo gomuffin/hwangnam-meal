@@ -41,7 +41,7 @@ inline void bigText(Spr& dst, const uint8_t* f, const std::string& t, int cx, in
   Spr tmp;
   tmp.setColorDepth(16);
   tmp.setPsram(true);
-  int tw = w + 8, hh = fh + 8;
+  int tw = w + 24, hh = fh + 8;
   if (!tmp.createSprite(tw, hh)) return;
   tmp.fillScreen((uint32_t)0x000000u);
   tmp.loadFont(f);

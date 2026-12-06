@@ -11,6 +11,8 @@
 #include "../../firmware/HwangnamMeal/weather.h"
 #include "../../firmware/HwangnamMeal/buddy.h"
 #include "../../firmware/HwangnamMeal/wifi_ui.h"
+#include "../../firmware/HwangnamMeal/quote.h"
+#include "../../firmware/HwangnamMeal/quotes.h"
 #include <fstream>
 #include <sstream>
 
@@ -94,6 +96,11 @@ int main(int argc, char** argv) {
     }
     ui::renderWeather(s, 1, d, 0, "", "방금 받음"); dump(s, out + "/weather.rgb");
     ui::renderWeather(s, 1, d, 1, "", "5분 전"); dump(s, out + "/weather2.rgb");
+  }
+  {
+    ui::renderQuote(s, 1, QUOTES[2].t, QUOTES[2].a, 3, QUOTE_N, true); dump(s, out + "/quote1.rgb");
+    ui::renderQuote(s, 3, QUOTES[0].t, QUOTES[0].a, 1, QUOTE_N, false); dump(s, out + "/quote2.rgb");
+    ui::renderQuote(s, 4, "미래는 약한 사람에게는 불가능이고, 겁 많은 사람에게는 알 수 없는 것이며, 용감한 사람에게는 기회이다.", "빅토르 위고", 9, QUOTE_N, true); dump(s, out + "/quote3.rgb");
   }
   {
     ui::BuddyView v; v.hh = 12; v.mm = 41; v.t = 3; v.msg = "점심 맛있게 드세요!"; v.lx = 0.6f; v.ly = -0.3f;

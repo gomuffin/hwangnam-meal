@@ -7,15 +7,15 @@ namespace ui {
 static constexpr bool WIDE = (W >= 700);
 
 // ============================================================ 메뉴
-enum MenuId { MI_MEAL, MI_SCHED, MI_NEWS, MI_WEATHER, MI_CLOCK, MI_FRAME, MI_TIMER, MI_PICK, MI_GAME, MI_LINKS, MI_WIFI, MI_SETTINGS, MI_COUNT };
+enum MenuId { MI_MEAL, MI_SCHED, MI_NEWS, MI_WEATHER, MI_QUOTE, MI_CLOCK, MI_FRAME, MI_TIMER, MI_PICK, MI_GAME, MI_LINKS, MI_WIFI, MI_SETTINGS, MI_COUNT };
 
 inline Btn menuRect(int i) {
   if (WIDE) {
-    const int w = (W - 40 - 5 * 12) / 6, h = 168;
-    return {20 + (i % 6) * (w + 12), 112 + (i / 6) * (h + 14), w, h};
+    const int w = (W - 40 - 6 * 12) / 7, h = 168;
+    return {20 + (i % 7) * (w + 12), 112 + (i / 7) * (h + 14), w, h};
   }
-  const int w = 104, h = 112;
-  return {16 + (i % 4) * (w + 10), 100 + (i / 4) * (h + 10), w, h};
+  const int w = 104, h = 88;
+  return {16 + (i % 4) * (w + 10), 92 + (i / 4) * (h + 8), w, h};
 }
 inline void iconBase(Spr& s, int cx, int cy, int r, uint32_t bg) {
   glow(s, cx, cy, r * 1.9f, bg, 70);
@@ -43,6 +43,17 @@ inline void menuIcon(Spr& s, MenuId id, int cx, int cy, int r) {
       s.fillSmoothCircle(X(0.5f), Y(0), Z(5.6f), WHITE);
       s.fillSmoothCircle(X(6), Y(2.5f), Z(3.9f), WHITE);
       s.fillSmoothRoundRect(X(-9), Y(2), Z(19), Z(5.6f), Z(2.8f), WHITE);
+      break;
+    }
+    case MI_QUOTE: {  // 한마디(말풍선과 따옴표)
+      const uint32_t bg = 0xF59F00u;
+      iconBase(s, cx, cy, r, bg);
+      s.fillSmoothRoundRect(X(-10), Y(-8), Z(20), Z(14), Z(3), WHITE);
+      s.fillTriangle(X(-5), Y(5), X(-1), Y(5), X(-6), Y(10), WHITE);
+      s.fillSmoothCircle(X(-3.6f), Y(-2.4f), Z(2.2f), bg);
+      s.fillSmoothCircle(X(3.4f), Y(-2.4f), Z(2.2f), bg);
+      s.fillRect(X(-5.8f), Y(-2.4f), Z(2.2f), Z(4.4f), bg);
+      s.fillRect(X(1.2f), Y(-2.4f), Z(2.2f), Z(4.4f), bg);
       break;
     }
     case MI_WIFI: {  // 와이파이
@@ -105,7 +116,7 @@ inline void renderMenu(Spr& s, int wday, const std::string& date, int hh, int mm
     snprintf(b, sizeof b, "%02d:%02d", hh % 100, mm % 100);
     text(s, FONT_HEAD, b, W - 22, ty, th.accent2, TD::middle_right);
   }
-  static const char* NAMES[MI_COUNT] = {"급식", "오늘 일정", "뉴스", "날씨", "시계", "액자", "타이머", "발표 뽑기", "게임", "바로가기", "와이파이", "설정"};
+  static const char* NAMES[MI_COUNT] = {"급식", "오늘 일정", "뉴스", "날씨", "한마디", "시계", "액자", "타이머", "발표 뽑기", "게임", "바로가기", "와이파이", "설정"};
   for (int i = 0; i < MI_COUNT; i++) {
     Btn b = menuRect(i);
     softShadow(s, b.x, b.y + 8, b.w, b.h, 22, 18, 70);
@@ -115,8 +126,8 @@ inline void renderMenu(Spr& s, int wday, const std::string& date, int hh, int mm
       menuIcon(s, (MenuId)i, b.x + b.w / 2, b.y + 66, 34);
       text(s, FONT_LABEL, NAMES[i], b.x + b.w / 2, b.y + 134, WHITE, TD::middle_center);
     } else {
-      menuIcon(s, (MenuId)i, b.x + b.w / 2, b.y + 44, 25);
-      text(s, FONT_LABEL, NAMES[i], b.x + b.w / 2, b.y + 90, WHITE, TD::middle_center);
+      menuIcon(s, (MenuId)i, b.x + b.w / 2, b.y + 33, 21);
+      text(s, FONT_LABEL, NAMES[i], b.x + b.w / 2, b.y + 69, WHITE, TD::middle_center);
     }
   }
 }

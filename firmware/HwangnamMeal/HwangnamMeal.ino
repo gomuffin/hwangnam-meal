@@ -29,6 +29,8 @@
 #include "photoframe.h"
 #include "weather.h"
 #include "buddy.h"
+#include "quote.h"
+#include "quotes.h"
 #include "wifi_ui.h"
 #include "webpage.h"
 #include "improv.h"
@@ -64,7 +66,7 @@ std::vector<Page> pages;
 int curPage = 0, homePage = 0, builtDay = -1;
 
 // 메뉴에서 여는 앱
-enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS, APP_NEWS, APP_GAME, APP_ARTICLE, APP_CLOCK, APP_FRAME, APP_WEATHER, APP_BUDDY, APP_WIFI };
+enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS, APP_NEWS, APP_GAME, APP_ARTICLE, APP_CLOCK, APP_FRAME, APP_WEATHER, APP_BUDDY, APP_WIFI, APP_QUOTE };
 App app = APP_MEAL;
 int homeMinute = -1, lastBright = -1, clockSec = -1, clockStyle = 0;
 App qrBack = APP_LINKS;              // QR 화면에서 돌아갈 곳
@@ -625,7 +627,7 @@ static std::vector<String> frFiles;
 static int frIdx = -1;
 static uint32_t frNextAt = 0, frMoodAt = 0;
 static int cfgRemCode = 1234;  // 무선 리모컨 코드(0=끔)
-static int cfgStart = 0;  // 첫 화면: 0 급식, 1 메뉴, 2 시계, 3 날씨, 4 사진 액자, 5 버디
+static int cfgStart = 0;  // 첫 화면: 0 급식, 1 메뉴, 2 시계, 3 날씨, 4 사진 액자, 5 버디, 6 한마디
 static int cfgBuddy = 5;  // 대기 화면(데스크 버디)이 나타나기까지 분(0=사용 안 함)
 static int cfgFrInt = 10, cfgFrAuto = 0, cfgNightS = 21, cfgNightE = 6, cfgMood = 0, cfgMoodLv = 3;
 static bool cfgFrRand = false, cfgNightAuto = true;
@@ -633,7 +635,7 @@ static const int FR_MAX = 100, FR_STEPS = 9;
 
 static void loadFrameCfg() {
   cfgBuddy = constrain(prefs.getInt("bdmin", 5), 0, 120);
-  cfgStart = constrain(prefs.getInt("start", 0), 0, 5);
+  cfgStart = constrain(prefs.getInt("start", 0), 0, 6);
   cfgRemCode = constrain(prefs.getInt("rcode", 1234), 0, 9999);
   cfgFrInt = constrain(prefs.getInt("fint", 10), 3, 3600);
   cfgFrRand = prefs.getBool("frand", false);
@@ -1389,6 +1391,22 @@ static void drawWeather(const std::string& msg) {
   ui::renderWeather(*frame, nowWday(), v, wxPage, msg, wxStamp());
   presentAll();
 }
+// ---------------- 오늘의 한마디 ----------------
+static int qtIdx = 0;
+static bool qtToday = true;
+static int qtOfToday() { int d = todayDays(); return ((d % QUOTE_N) + QUOTE_N) % QUOTE_N; }
+static void drawQuote() {
+  const Quote& q = QUOTES[qtIdx];
+  ui::renderQuote(*frame, nowWday(), q.t, q.a, qtIdx + 1, QUOTE_N, qtToday);
+  presentAll();
+}
+static void quoteOpen() { qtIdx = qtOfToday(); qtToday = true; drawQuote(); }
+static void quoteNext() {
+  int n = (int)random((long)QUOTE_N - 1);
+  qtIdx = (qtIdx + 1 + n) % QUOTE_N;  // 지금 것과 다른 글귀
+  qtToday = false;
+  drawQuote();
+}
 static void loadWeather() {
   if (WiFi.status() != WL_CONNECTED) {
     if (wxOk) drawWeather("");
@@ -1753,7 +1771,7 @@ static void handlePhotoUploadDone() {
 static void applyFrameForm() {
   prefs.putInt("fint", constrain(server.arg("fi").toInt(), 3, 3600));
   prefs.putInt("bdmin", constrain(server.arg("bd").toInt(), 0, 120));
-  if (server.hasArg("st")) prefs.putInt("start", constrain(server.arg("st").toInt(), 0, 5));
+  if (server.hasArg("st")) prefs.putInt("start", constrain(server.arg("st").toInt(), 0, 6));
   if (server.hasArg("rk")) prefs.putInt("rcode", constrain(server.arg("rk").toInt(), 0, 9999));
   prefs.putBool("frand", server.hasArg("fr"));
   prefs.putInt("fauto", constrain(server.arg("fa").toInt(), 0, 120));
@@ -1800,6 +1818,7 @@ static void openApp(App a) {
     case APP_FRAME: frStart(); break;
     case APP_BUDDY: buddyStart(); break;
     case APP_WIFI: wfOpen(); break;
+    case APP_QUOTE: quoteOpen(); break;
     case APP_SETTINGS:
       setPin = String(1000 + (int)random(9000L));
       if (WiFi.status() == WL_CONNECTED) { server.begin(); serverOn = true; }
@@ -1834,6 +1853,7 @@ static void goStart() {
     case 3: target = APP_WEATHER; break;
     case 4: target = APP_FRAME; break;
     case 5: target = APP_BUDDY; break;
+    case 6: target = APP_QUOTE; break;
     default: break;
   }
   if (target == APP_MEAL) { goMeal(); return; }
@@ -1865,6 +1885,7 @@ static void appLoop() {
             case ui::MI_SCHED: openApp(APP_SCHED); break;
             case ui::MI_NEWS: openApp(APP_NEWS); break;
             case ui::MI_WEATHER: openApp(APP_WEATHER); break;
+            case ui::MI_QUOTE: openApp(APP_QUOTE); break;
             case ui::MI_WIFI: openApp(APP_WIFI); break;
             case ui::MI_CLOCK: openApp(APP_CLOCK); break;
             case ui::MI_FRAME: openApp(APP_FRAME); break;
@@ -1990,6 +2011,12 @@ static void appLoop() {
     case APP_WIFI:
       wifiLoop(tap, tx, ty, home);
       break;
+    case APP_QUOTE:
+      if (home) openApp(APP_HOME);
+      else if (tap && ui::hit(ui::QT_TODAY, tx, ty)) { qtIdx = qtOfToday(); qtToday = true; drawQuote(); }
+      else if (tap) quoteNext();  // 글귀 카드나 [다른 한마디]를 누르면 다음 글귀
+      else if (idle > 300000UL) goStart();
+      break;
     case APP_BUDDY:  // 대기 화면: 화면을 누르면 첫 화면으로
       if (tap) { lastInteract = millis(); if (cfgStart == 5) goMeal(); else goStart(); break; }
       buddyTick();
@@ -2084,6 +2111,10 @@ static void handleRemoteKey(int k) {
       else remTap(ui::PK_GO);
       break;
     case APP_SCHED: remTap(ui::SC_TOGGLE); break;
+    case APP_QUOTE:
+      if (k == 2) remTap(ui::QT_TODAY);
+      else remTap(ui::QT_NEXT);
+      break;
     case APP_CLOCK:
       if (k == 2) {
         clockStyle = (clockStyle + ui::CKS_COUNT - 1) % ui::CKS_COUNT;

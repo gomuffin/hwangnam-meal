@@ -134,7 +134,7 @@ static const char PAGE_FORM[] = R"HTML(<header class="top"><div class="brand"><b
 <section class="sec" id="s-screen">
 <div class="card"><h2>🏠 첫 화면</h2>
 <p class="hint">기기를 켰을 때, 그리고 아무도 만지지 않아 처음으로 돌아갈 때 보여 줄 화면입니다.</p>
-<select name="st" id="st0"><option value="0">오늘의 급식</option><option value="1">메뉴 (타일 화면)</option><option value="2">시계</option><option value="3">날씨</option><option value="4">사진 액자</option><option value="5">데스크 버디</option></select></div>
+<select name="st" id="st0"><option value="0">오늘의 급식</option><option value="1">메뉴 (타일 화면)</option><option value="2">시계</option><option value="3">날씨</option><option value="4">사진 액자</option><option value="5">데스크 버디</option><option value="6">오늘의 한마디</option></select></div>
 <div class="card"><h2>🎮 무선 리모컨</h2>
 <p class="hint">ESP32-C3 리모컨 버튼으로 이 디스플레이를 조작합니다. 리모컨 스케치에 적은 <b>같은 4자리 숫자</b>를 넣으세요. 교실마다 다른 숫자를 쓰면 섞이지 않아요. 0이면 사용하지 않습니다.</p>
 <input name="rk" id="rk" type="number" min="0" max="9999" inputmode="numeric"></div>
