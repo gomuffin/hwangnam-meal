@@ -140,6 +140,9 @@ static const char PAGE_FORM[] = R"HTML(<header class="top"><div class="brand"><b
 <div class="card"><h2>🏠 첫 화면</h2>
 <p class="hint">기기를 켰을 때, 그리고 아무도 만지지 않아 처음으로 돌아갈 때 보여 줄 화면입니다.</p>
 <select name="st" id="st0"><option value="0">오늘의 급식</option><option value="1">메뉴 (타일 화면)</option><option value="2">시계</option><option value="3">날씨</option><option value="4">사진 액자</option><option value="5">데스크 버디</option><option value="6">오늘의 한마디</option></select></div>
+<div class="card"><h2>🔒 화면 잠금</h2>
+<p class="hint">대기 화면(버디)에서 화면을 눌러 다시 들어올 때 이 <b>4자리 숫자</b>를 입력해야 합니다. 비워 두면 잠금을 쓰지 않아요. (무선 리모컨은 잠금 없이 들어갑니다.)</p>
+<input name="lk" id="lk" type="text" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="예: 1234" autocomplete="off"></div>
 <div class="card"><h2>🎮 무선 리모컨</h2>
 <p class="hint">ESP32-C3 리모컨 버튼으로 이 디스플레이를 조작합니다. 리모컨 스케치에 적은 <b>같은 4자리 숫자</b>를 넣으세요. 교실마다 다른 숫자를 쓰면 섞이지 않아요. 0이면 사용하지 않습니다.</p>
 <input name="rk" id="rk" type="number" min="0" max="9999" inputmode="numeric">
@@ -171,7 +174,7 @@ $('ver').textContent = 'v' + C.ver;
 $('iv').textContent = C.ver; $('iw').textContent = C.ssid || '(연결 안 됨)'; $('ia').textContent = C.ip || '-'; $('is').textContent = C.w + ' × ' + C.h;
 $('cal').value = C.cal; $('ndb').value = C.nd || ''; $('ntd').value = C.nk || ''; if (C.nt) $('ntok').placeholder = '●●●● 저장됨 (비워 두면 유지, - 입력 시 삭제)'; $('news').value = C.news; $('inv').checked = !!C.inv; $('count').value = C.count; $('names').value = C.names;
 for (const id of ['ns', 'ne']) for (let h = 0; h < 24; h++) { const o = document.createElement('option'); o.value = h; o.textContent = h + '시'; $(id).append(o); }
-$('fi').value = C.fi; $('fr').checked = !!C.fr; $('fa').value = C.fa; $('bd').value = C.bd; $('st0').value = C.st; $('rk').value = C.rk; $('na').checked = !!C.na;
+$('fi').value = C.fi; $('fr').checked = !!C.fr; $('fa').value = C.fa; $('bd').value = C.bd; $('st0').value = C.st; $('rk').value = C.rk; $('lk').value = C.lk || ''; $('na').checked = !!C.na;
 $('ns').value = C.ns; $('ne').value = C.ne; $('md').value = C.md; $('ml').value = C.ml;
 const MOODS = {4: 'radial-gradient(circle at 20% 40%,#fff 0 1px,transparent 2px),radial-gradient(circle at 60% 25%,#cfe 0 1px,transparent 2px),radial-gradient(circle at 80% 65%,#fff 0 1.5px,transparent 3px),radial-gradient(circle at 40% 75%,#fed 0 1px,transparent 2px),linear-gradient(90deg,#050a1e,#0c1636,#18244a)', 0: 'linear-gradient(90deg,#ff7a1e,#ff9637,#ffbe64)', 1: 'linear-gradient(90deg,#4628a0,#ff5e62,#ffaa5a)', 2: 'linear-gradient(90deg,#3bd5a0,#4aa8ff,#a56bff)', 3: 'linear-gradient(90deg,#6e8ceb,#aac3ff,#ebf0ff)'};
 function sw() { $('msw').style.background = MOODS[+$('md').value]; }
