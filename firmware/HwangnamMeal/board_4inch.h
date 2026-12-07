@@ -12,6 +12,7 @@ class Board {
 
   bool begin(bool pclkInvert) {
     pinMode(PIN_BL, OUTPUT);
+    analogWriteFrequency(PIN_BL, 20000);  // 밝기 조절(PWM) 소리가 화면 주기와 겹쳐 떨려 보이지 않게 높임
     digitalWrite(PIN_BL, LOW);
     st7701Init();
     Wire.begin(19, 45, 400000);

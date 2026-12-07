@@ -157,6 +157,7 @@ static void drawNews(const std::string& msg);
 static void sendOpenUrl(const std::string& url);
 static void goMeal();
 static void goStart();
+static volatile uint32_t resyncReqAt = 0;  // 네트워크 작업 직후 화면 신호를 한 번 바로잡도록 요청한 시각
 static bool hasResume = false;
 static int resumeApp = 0;
 static void resumeNow();
@@ -1775,6 +1776,7 @@ static void showPhoto() {
 static void njPoll() {
   if (njState == 0 && dtListPending && schedMode == 5) { dtListPending = false; njStart(4); }
   if (njState < 2) return;
+  resyncReqAt = millis() | 1;
   int st = njState, kind = njKind;
   njState = 0;
   if (kind == 4) {  // 사진 목록
@@ -3211,6 +3213,7 @@ static void handleRemoteKey(int k) {
 }
 // 한 번 정한 Wi-Fi는 끊기면 화면 변화 없이 조용히 다시 연결함
 static void onWifiEvent(arduino_event_id_t ev, arduino_event_info_t info) {
+  resyncReqAt = millis() | 1;
   if (ev == ARDUINO_EVENT_WIFI_STA_START) remReinit = true;  // Wi-Fi를 껐다 켜면 무선 리모컨 수신도 다시 켜야 함
   if (ev == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) { wfLastReason = info.wifi_sta_disconnected.reason; wfDrops++; }
 }
@@ -3311,7 +3314,10 @@ void loop() {
   remotePoll();
   wifiKeeper();
   static uint32_t lastResync = 0;
-  if (millis() - lastResync > 2000) {  // 화면 전송이 어긋났다면 바로잡음
+  // 화면 신호 재시작은 순간적으로 화면이 깜빡이므로 자주 하지 않음:
+  // 네트워크 작업(Wi-Fi 변화, 노션 받기)이 끝난 뒤 한 번, 그 밖에는 가끔만 바로잡음
+  if ((resyncReqAt && millis() - resyncReqAt > 1500) || millis() - lastResync > 30000UL) {
+    resyncReqAt = 0;
     lastResync = millis();
     board.resync();
   }
