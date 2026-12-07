@@ -1256,6 +1256,7 @@ static bool notionCall(const char* method, const String& path, const String& bod
   }
   String resp = http.getString();
   http.end();
+  board.resync();  // 통신 중 화면이 밀렸을 수 있어 바로 바로잡음
   DeserializationError e = filter ? deserializeJson(out, resp, DeserializationOption::Filter(*filter)) : deserializeJson(out, resp);
   if (e) { err = "응답 해석 실패"; return false; }
   return true;
@@ -1522,7 +1523,7 @@ static void loadSched() {
       weekAt = millis();
       size_t tot = 0;
       for (int k = 0; k < 7; k++) tot += weekEv[k].size();
-      if (tot == 0) drawSched(std::string("이번 주 일정이 없어요\n(노션 연결은 됐어요 · 날짜 속성: ") + nsSched.date.c_str() + ")");
+      if (tot == 0) drawSched(std::string("이번 주 일정이 없어요\n(노션 연결은 됐어요 · 날짜 속성: ") + nsSched.dates[0].c_str() + (nsSched.dates.size() > 1 ? " 외" : "") + ")");
       else drawSched("");
     }
     else { weekOk = false; drawSched(std::string("일정을 불러오지 못했어요\n") + err.c_str()); }
