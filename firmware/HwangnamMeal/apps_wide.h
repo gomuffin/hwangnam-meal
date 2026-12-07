@@ -231,7 +231,7 @@ inline void drawTimerDynamic(Spr& s, int wday, uint32_t remainMs, uint32_t total
 // ============================================================ 오늘 일정
 static constexpr Btn SC_TOGGLE = {310, 424, 180, 46};
 inline void renderSchedule(Spr& s, int wday, bool tomorrow, const std::string& date, const std::vector<Event>& ev,
-                           const std::string& message, int nowMin) {
+                           const std::string& message, int nowMin, const char* btn = nullptr) {
   const Theme& th = themeFor(wday);
   drawBackground(s, th, 1357u);
   appHeader(s, th, tomorrow ? "내일 일정" : "오늘 일정", date);
@@ -274,7 +274,74 @@ inline void renderSchedule(Spr& s, int wday, bool tomorrow, const std::string& d
       text(s, FONT_SMALL, b, W / 2, top + show * rowH + rowH / 2, mix(WHITE, th.bottom, 0.3f), TD::middle_center);
     }
   }
-  button(s, SC_TOGGLE, tomorrow ? "오늘 보기" : "내일 보기", FONT_LABEL, WHITE, 40, WHITE);
+  button(s, SC_TOGGLE, btn ? btn : (tomorrow ? "오늘 보기" : "내일 보기"), FONT_LABEL, WHITE, 40, WHITE);
+}
+
+
+// ---- 주간 일정(7일) / 할 일 목록 ----
+struct TodoItem { std::string title, due, id; bool canDone = false; };
+static constexpr int SC_ROWS = 7, SC_ROW_H = 46, SC_TOP = 78 + (334 - 7 * 46) / 2;
+inline Btn scRowRect(int i) { return {16, SC_TOP + i * SC_ROW_H, W - 32, SC_ROW_H}; }
+// days: 7개 날짜(오늘부터). label[i] 예) "오늘", "내일", "수 12/9"
+inline void renderWeek(Spr& s, int wday, const std::string* label, const std::vector<Event>* ev, const std::string& message,
+                       const char* btn) {
+  const Theme& th = themeFor(wday);
+  drawBackground(s, th, 1357u);
+  appHeader(s, th, "주간 일정", "");
+  const int cx = 16, cy = 78, cw = W - 32, ch = 334;
+  glassCard(s, cx, cy, cw, ch, 24);
+  if (!message.empty()) {
+    int lines = 1;
+    for (char c : message) if (c == '\n') lines++;
+    multiline(s, FONT_LABEL, message, W / 2, cy + ch / 2 - (lines - 1) * 15, 30, WHITE);
+  } else {
+    for (int i = 0; i < SC_ROWS; i++) {
+      Btn r = scRowRect(i);
+      int my = r.y + r.h / 2;
+      if (i > 0) blendRoundRect(s, cx + 20, r.y, cw - 40, 1, 0, WHITE, 26, 26);
+      text(s, FONT_LABEL, label[i], cx + 24, my + 1, i == 0 ? th.accent2 : mix(WHITE, th.bottom, 0.15f), TD::middle_left);
+      std::string t;
+      const std::vector<Event>& e = ev[i];
+      if (e.empty()) {
+        text(s, FONT_SMALL, "일정 없음", cx + 128, my + 1, mix(WHITE, th.bottom, 0.55f), TD::middle_left);
+        continue;
+      }
+      t = (e[0].allDay ? std::string() : e[0].start + " ") + e[0].title;
+      std::string more = e.size() > 1 ? "  +" + std::to_string(e.size() - 1) : std::string();
+      float sc = fitText(s, FONT_BODY, t, cw - 128 - 24 - (more.empty() ? 0 : 52), 0.8f);
+      text(s, FONT_BODY, t, cx + 128, my + 1, WHITE, TD::middle_left, sc);
+      if (!more.empty()) text(s, FONT_SMALL, more, cx + cw - 20, my + 1, th.accent2, TD::middle_right);
+    }
+  }
+  button(s, SC_TOGGLE, btn, FONT_LABEL, WHITE, 40, WHITE);
+}
+inline void renderTodo(Spr& s, int wday, const std::vector<TodoItem>& it, const std::string& message, const char* btn) {
+  const Theme& th = themeFor(wday);
+  drawBackground(s, th, 1357u);
+  appHeader(s, th, "할 일", it.empty() ? "" : std::to_string(it.size()) + "개 남음");
+  const int cx = 16, cy = 78, cw = W - 32, ch = 334;
+  glassCard(s, cx, cy, cw, ch, 24);
+  if (!message.empty()) {
+    int lines = 1;
+    for (char c : message) if (c == '\n') lines++;
+    multiline(s, FONT_LABEL, message, W / 2, cy + ch / 2 - (lines - 1) * 15, 30, WHITE);
+  } else if (it.empty()) {
+    text(s, FONT_MENU, "할 일을 모두 끝냈어요!", W / 2, cy + ch / 2, WHITE, TD::middle_center);
+  } else {
+    int n = (int)it.size() > SC_ROWS ? SC_ROWS : (int)it.size();
+    for (int i = 0; i < n; i++) {
+      Btn r = scRowRect(i);
+      int my = r.y + r.h / 2;
+      if (i > 0) blendRoundRect(s, cx + 20, r.y, cw - 40, 1, 0, WHITE, 26, 26);
+      s.drawRoundRect(cx + 24, my - 11, 22, 22, 6, (uint32_t)0xFFFFFFu);
+      std::string t = it[i].title;
+      int avail = cw - 70 - 24 - (it[i].due.empty() ? 0 : 84);
+      float sc = fitText(s, FONT_BODY, t, avail, 0.8f);
+      text(s, FONT_BODY, t, cx + 62, my + 1, WHITE, TD::middle_left, sc);
+      if (!it[i].due.empty()) text(s, FONT_SMALL, it[i].due, cx + cw - 20, my + 1, th.accent2, TD::middle_right);
+    }
+  }
+  button(s, SC_TOGGLE, btn, FONT_LABEL, WHITE, 40, WHITE);
 }
 
 // ============================================================ 발표 뽑기

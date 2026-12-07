@@ -125,7 +125,7 @@ inline void renderMenu(Spr& s, int wday, const std::string& date, int hh, int mm
     snprintf(b, sizeof b, "%02d:%02d", hh % 100, mm % 100);
     text(s, FONT_HEAD, b, W - 22, ty, th.accent2, TD::middle_right);
   }
-  static const char* NAMES[MI_COUNT] = {"급식", "오늘 일정", "뉴스", "날씨", "한마디", "시계", "액자", "타이머", "발표 뽑기", "게임", "바로가기", "와이파이", "PC화면", "설정"};
+  static const char* NAMES[MI_COUNT] = {"급식", "일정·할일", "뉴스", "날씨", "한마디", "시계", "액자", "타이머", "발표 뽑기", "게임", "바로가기", "와이파이", "PC화면", "설정"};
   for (int i = 0; i < MI_COUNT; i++) {
     Btn b = menuRect(i);
     softShadow(s, b.x, b.y + 8, b.w, b.h, 22, 18, 70);

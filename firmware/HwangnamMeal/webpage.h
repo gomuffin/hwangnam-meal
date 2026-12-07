@@ -88,6 +88,11 @@ static const char PAGE_FORM[] = R"HTML(<header class="top"><div class="brand"><b
 <div class="card"><h2>📅 구글 달력</h2>
 <p class="hint">설치 사이트의 안내대로 만든 Apps Script 웹 앱 주소를 붙여 넣으세요. 비워 두면 일정 기능을 쓰지 않습니다.</p>
 <input name="cal" id="cal" placeholder="https://script.google.com/macros/s/.../exec"></div>
+<div class="card"><h2>🗒️ 노션 연동</h2>
+<p class="hint">설치 사이트의 [노션 연동 안내]대로 만든 토큰과 데이터베이스 주소를 넣으세요. 일정 DB를 넣으면 오늘·내일·주간 일정이, 할 일 DB를 넣으면 할 일 목록이 일정 메뉴에 나옵니다. 일정 DB를 넣으면 구글 달력 대신 노션 일정을 씁니다.</p>
+<input name="ntok" id="ntok" type="password" placeholder="노션 토큰 (이미 저장됨: 비워 두면 유지, - 입력 시 삭제)" autocomplete="off" style="margin-bottom:8px">
+<input name="ndb" id="ndb" placeholder="일정 데이터베이스 주소" style="margin-bottom:8px">
+<input name="ntd" id="ntd" placeholder="할 일 데이터베이스 주소"></div>
 <div class="card"><h2>📰 뉴스</h2>
 <p class="hint">뉴스를 받아올 RSS 주소입니다. 비워 두면 연합뉴스 최신 기사를 씁니다. 구글 뉴스 주소는 제목만 볼 수 있고 본문은 PC에서 열립니다.</p>
 <input name="news" id="news" placeholder="https://www.yna.co.kr/rss/news.xml"></div>
@@ -164,7 +169,7 @@ $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) tab(b.da
 // 값 채우기
 $('ver').textContent = 'v' + C.ver;
 $('iv').textContent = C.ver; $('iw').textContent = C.ssid || '(연결 안 됨)'; $('ia').textContent = C.ip || '-'; $('is').textContent = C.w + ' × ' + C.h;
-$('cal').value = C.cal; $('news').value = C.news; $('inv').checked = !!C.inv; $('count').value = C.count; $('names').value = C.names;
+$('cal').value = C.cal; $('ndb').value = C.nd || ''; $('ntd').value = C.nk || ''; if (C.nt) $('ntok').placeholder = '●●●● 저장됨 (비워 두면 유지, - 입력 시 삭제)'; $('news').value = C.news; $('inv').checked = !!C.inv; $('count').value = C.count; $('names').value = C.names;
 for (const id of ['ns', 'ne']) for (let h = 0; h < 24; h++) { const o = document.createElement('option'); o.value = h; o.textContent = h + '시'; $(id).append(o); }
 $('fi').value = C.fi; $('fr').checked = !!C.fr; $('fa').value = C.fa; $('bd').value = C.bd; $('st0').value = C.st; $('rk').value = C.rk; $('na').checked = !!C.na;
 $('ns').value = C.ns; $('ne').value = C.ne; $('md').value = C.md; $('ml').value = C.ml;

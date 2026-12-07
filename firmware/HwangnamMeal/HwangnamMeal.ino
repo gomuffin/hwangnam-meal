@@ -94,6 +94,7 @@ uint32_t gmLast = 0;
 bool gmPrevDown = false;
 
 // 설정값 (기기에만 저장)
+String cfgNtok, cfgNdb, cfgNtd;      // 노션 토큰, 일정 DB, 할 일 DB
 String cfgCal;                       // 구글 달력 Apps Script 주소
 String cfgWxName = "경주";             // 날씨 지역 이름
 float cfgWxLat = 35.8562f, cfgWxLon = 129.2247f;
@@ -116,6 +117,11 @@ int tmPreset = 5;
 
 // 일정
 std::vector<ui::Event> schedEv[2];
+std::vector<ui::Event> weekEv[7];
+std::vector<ui::TodoItem> todoItems;
+uint32_t weekAt = 0, todoAt = 0;
+bool weekOk = false, todoOk = false;
+int schedMode = 0;  // 0 오늘 1 내일 2 주간 3 할 일
 uint32_t schedAt[2] = {0, 0};
 bool schedOk[2] = {false, false}, schedTomorrow = false;
 
@@ -1040,6 +1046,9 @@ static void loadConfig() {
   cfgWxLat = prefs.getFloat("wlat", 35.8562f);
   cfgWxLon = prefs.getFloat("wlon", 129.2247f);
   cfgCal = prefs.getString("cal", "");
+  cfgNtok = prefs.getString("ntok", "");
+  cfgNdb = prefs.getString("ndb", "");
+  cfgNtd = prefs.getString("ntd", "");
   cfgNews = prefs.getString("news", DEFAULT_NEWS);
   if (cfgNews.length() == 0 || cfgNews == GOOGLE_NEWS) cfgNews = DEFAULT_NEWS;
   cfgCount = prefs.getInt("count", 25);
@@ -1205,21 +1214,258 @@ static bool fetchSchedule(int offset, std::vector<ui::Event>& out, String& err) 
   }
   return true;
 }
+// ---- 노션 ----
+static String nid(const String& in) {  // 주소나 아이디에서 32자리 아이디만 뽑음
+  String h;
+  int q = in.indexOf('?');
+  String t = q >= 0 ? in.substring(0, q) : in;
+  for (int i = t.length() - 1; i >= 0 && h.length() < 32; i--) {
+    char c = t[i];
+    if (isxdigit((unsigned char)c)) h = String(c) + h;
+    else if (c == '-') continue;
+    else if (h.length() > 0) break;
+  }
+  return h.length() == 32 ? h : String("");
+}
+struct NSchema { String id, title, date, check, status; };
+static NSchema nsSched, nsTodo;
+static bool notionCall(const char* method, const String& path, const String& body, JsonDocument& out, const JsonDocument* filter, String& err) {
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setTimeout(20000);
+  http.setConnectTimeout(10000);
+  if (!http.begin(client, String("https://api.notion.com") + path)) { err = "연결 실패"; return false; }
+  http.addHeader("Authorization", String("Bearer ") + cfgNtok);
+  http.addHeader("Notion-Version", "2022-06-28");
+  http.addHeader("Content-Type", "application/json");
+  int code = body.length() || String(method) != "GET" ? http.sendRequest(method, body) : http.GET();
+  if (code != 200) {
+    err = code == 401 ? "토큰이 맞지 않아요" : code == 404 ? "DB를 찾을 수 없어요(연결 추가 확인)" : "노션 응답 " + String(code);
+    http.end();
+    return false;
+  }
+  String resp = http.getString();
+  http.end();
+  DeserializationError e = filter ? deserializeJson(out, resp, DeserializationOption::Filter(*filter)) : deserializeJson(out, resp);
+  if (e) { err = "응답 해석 실패"; return false; }
+  return true;
+}
+static bool notionSchema(const String& dbUrl, NSchema& ns, String& err) {
+  String id = nid(dbUrl);
+  if (id.length() == 0) { err = "DB 주소를 확인해 주세요"; return false; }
+  if (ns.id == id && ns.title.length()) return true;
+  JsonDocument filter, doc;
+  filter["properties"]["*"]["type"] = true;
+  if (!notionCall("GET", "/v1/databases/" + id, "", doc, &filter, err)) return false;
+  ns = NSchema();
+  ns.id = id;
+  for (JsonPair kv : doc["properties"].as<JsonObject>()) {
+    String type = kv.value()["type"] | "";
+    String name = kv.key().c_str();
+    if (type == "title" && !ns.title.length()) ns.title = name;
+    else if (type == "date" && !ns.date.length()) ns.date = name;
+    else if (type == "checkbox" && !ns.check.length()) ns.check = name;
+    else if (type == "status" && !ns.status.length()) ns.status = name;
+  }
+  if (!ns.title.length()) { err = "제목 속성이 없어요"; ns.id = ""; return false; }
+  return true;
+}
+static String ymdOf(int days) {
+  int y, m, d;
+  civilFromDays(days, y, m, d);
+  char b[16];
+  snprintf(b, sizeof b, "%04d-%02d-%02d", y, m, d);
+  return String(b);
+}
+static String ntitle(JsonObject props, const String& name) {
+  String t;
+  for (JsonObject seg : props[name.c_str()]["title"].as<JsonArray>()) t += (const char*)(seg["plain_text"] | "");
+  return t;
+}
+static bool fetchNotionWeek(String& err) {
+  if (!notionSchema(cfgNdb, nsSched, err)) return false;
+  if (!nsSched.date.length()) { err = "날짜 속성이 필요해요"; return false; }
+  int d0 = todayDays();
+  if (!d0) { err = "시간을 아직 몰라요"; return false; }
+  String a = ymdOf(d0), z = ymdOf(d0 + 6);
+  JsonDocument fb;
+  JsonArray andArr = fb["filter"]["and"].to<JsonArray>();
+  JsonObject f1 = andArr.add<JsonObject>();
+  f1["property"] = nsSched.date;
+  f1["date"]["on_or_after"] = a;
+  JsonObject f2 = andArr.add<JsonObject>();
+  f2["property"] = nsSched.date;
+  f2["date"]["on_or_before"] = z;
+  JsonObject so = fb["sorts"].add<JsonObject>();
+  so["property"] = nsSched.date;
+  so["direction"] = "ascending";
+  fb["page_size"] = 60;
+  String body;
+  serializeJson(fb, body);
+  JsonDocument filter, doc;
+  filter["results"][0]["properties"][nsSched.title]["title"][0]["plain_text"] = true;
+  filter["results"][0]["properties"][nsSched.date]["date"] = true;
+  if (!notionCall("POST", "/v1/databases/" + nsSched.id + "/query", body, doc, &filter, err)) return false;
+  for (int i = 0; i < 7; i++) weekEv[i].clear();
+  String day[7];
+  for (int i = 0; i < 7; i++) day[i] = ymdOf(d0 + i);
+  for (JsonObject pg : doc["results"].as<JsonArray>()) {
+    JsonObject props = pg["properties"];
+    String title = ntitle(props, nsSched.title);
+    JsonObject dt = props[nsSched.date.c_str()]["date"];
+    if (title.length() == 0 || dt.isNull()) continue;
+    String st = dt["start"] | "", en = dt["end"] | "";
+    if (st.length() < 10) continue;
+    String sd = st.substring(0, 10), ed = en.length() >= 10 ? en.substring(0, 10) : sd;
+    bool timed = st.length() > 10;
+    for (int i = 0; i < 7; i++) {
+      if (day[i] < sd || day[i] > ed) continue;
+      ui::Event e;
+      e.title = title.c_str();
+      e.allDay = !timed || sd != ed;
+      if (timed && sd == ed) {
+        e.start = st.substring(11, 16).c_str();
+        if (en.length() > 15) e.end = en.substring(11, 16).c_str();
+      }
+      weekEv[i].push_back(e);
+    }
+  }
+  for (int i = 0; i < 7; i++)
+    std::stable_sort(weekEv[i].begin(), weekEv[i].end(), [](const ui::Event& x, const ui::Event& y) {
+      if (x.allDay != y.allDay) return x.allDay;
+      return x.start < y.start;
+    });
+  return true;
+}
+static bool fetchNotionTodo(String& err) {
+  if (!notionSchema(cfgNtd, nsTodo, err)) return false;
+  JsonDocument fb;
+  if (nsTodo.check.length()) {
+    fb["filter"]["property"] = nsTodo.check;
+    fb["filter"]["checkbox"]["equals"] = false;
+  }
+  if (nsTodo.date.length()) {
+    JsonObject so = fb["sorts"].add<JsonObject>();
+    so["property"] = nsTodo.date;
+    so["direction"] = "ascending";
+  }
+  fb["page_size"] = 30;
+  String body;
+  serializeJson(fb, body);
+  JsonDocument filter, doc;
+  filter["results"][0]["id"] = true;
+  filter["results"][0]["properties"][nsTodo.title]["title"][0]["plain_text"] = true;
+  if (nsTodo.date.length()) filter["results"][0]["properties"][nsTodo.date]["date"] = true;
+  if (nsTodo.status.length()) filter["results"][0]["properties"][nsTodo.status]["status"]["name"] = true;
+  if (!notionCall("POST", "/v1/databases/" + nsTodo.id + "/query", body, doc, &filter, err)) return false;
+  todoItems.clear();
+  for (JsonObject pg : doc["results"].as<JsonArray>()) {
+    JsonObject props = pg["properties"];
+    ui::TodoItem it;
+    String title = ntitle(props, nsTodo.title);
+    if (title.length() == 0) continue;
+    if (nsTodo.status.length()) {
+      String sn = props[nsTodo.status.c_str()]["status"]["name"] | "";
+      if (sn == "완료" || sn == "Done" || sn == "done" || sn == "완료됨" || sn == "끝") continue;
+    }
+    it.title = title.c_str();
+    it.id = (const char*)(pg["id"] | "");
+    it.canDone = nsTodo.check.length() > 0;
+    if (nsTodo.date.length()) {
+      String st = props[nsTodo.date.c_str()]["date"]["start"] | "";
+      if (st.length() >= 10) it.due = (st.substring(5, 7).toInt() ? String(st.substring(5, 7).toInt()) + "/" + String(st.substring(8, 10).toInt()) : String("")).c_str();
+    }
+    todoItems.push_back(it);
+  }
+  return true;
+}
+static bool notionTodoDone(const std::string& id, String& err) {
+  JsonDocument fb, none;
+  fb["properties"][nsTodo.check]["checkbox"] = true;
+  String body;
+  serializeJson(fb, body);
+  String path = String("/v1/pages/") + id.c_str();
+  return notionCall("PATCH", path, body, none, nullptr, err);
+}
+
+static bool notionOn() { return cfgNtok.length() > 0; }
+static bool schedViaNotion() { return notionOn() && cfgNdb.length() > 0; }
+static bool todoOn() { return notionOn() && cfgNtd.length() > 0; }
+// 지금 쓸 수 있는 화면 목록(오늘·내일은 항상, 주간·할 일은 노션이 연결됐을 때)
+static int schedModes(int* m) {
+  int n = 0;
+  m[n++] = 0;
+  m[n++] = 1;
+  if (schedViaNotion()) m[n++] = 2;
+  if (todoOn()) m[n++] = 3;
+  return n;
+}
+static const char* schedNextLabel() {
+  int m[4], n = schedModes(m), k = 0;
+  for (int i = 0; i < n; i++) if (m[i] == schedMode) k = i;
+  switch (m[(k + 1) % n]) {
+    case 0: return "오늘 보기";
+    case 1: return "내일 보기";
+    case 2: return "주간 보기";
+    default: return "할 일 보기";
+  }
+}
+static void schedNextMode() {
+  int m[4], n = schedModes(m), k = 0;
+  for (int i = 0; i < n; i++) if (m[i] == schedMode) k = i;
+  schedMode = m[(k + 1) % n];
+  schedTomorrow = schedMode == 1;
+}
 static void drawSched(const std::string& msg) {
   struct tm t;
   int nowMin = localNow(t) ? t.tm_hour * 60 + t.tm_min : -1;
-  int i = schedTomorrow ? 1 : 0;
-  ui::renderSchedule(*frame, nowWday(), schedTomorrow, dayTitle(i), schedEv[i], msg, nowMin);
+  const char* nx = schedNextLabel();
+  if (schedMode == 2) {
+    std::string lab[7];
+    int d0 = todayDays();
+    for (int i = 0; i < 7; i++) {
+      if (i == 0) { lab[i] = "오늘"; continue; }
+      if (i == 1) { lab[i] = "내일"; continue; }
+      int y, m, d;
+      civilFromDays(d0 + i, y, m, d);
+      char b[24];
+      snprintf(b, sizeof b, "%s %d/%d", weekdayName(weekdayFromDays(d0 + i)), m, d);
+      lab[i] = b;
+    }
+    ui::renderWeek(*frame, nowWday(), lab, weekEv, msg, nx);
+  } else if (schedMode == 3) {
+    ui::renderTodo(*frame, nowWday(), todoItems, msg, nx);
+  } else {
+    int i = schedTomorrow ? 1 : 0;
+    ui::renderSchedule(*frame, nowWday(), schedTomorrow, dayTitle(i), schedViaNotion() ? weekEv[i] : schedEv[i], msg, nowMin, nx);
+  }
   presentAll();
 }
 static void loadSched() {
   int i = schedTomorrow ? 1 : 0;
-  if (cfgCal.length() == 0) { drawSched("달력이 아직 연결되지 않았어요\n설정 메뉴에서 달력 주소를 넣어 주세요"); return; }
   if (WiFi.status() != WL_CONNECTED) { drawSched("Wi-Fi에 연결되어 있지 않아요"); return; }
+  String err;
+  if (schedMode == 3) {
+    if (todoOk && millis() - todoAt < 30000UL) { drawSched(""); return; }
+    drawSched("할 일을 불러오는 중이에요");
+    if (fetchNotionTodo(err)) { todoOk = true; todoAt = millis(); drawSched(""); }
+    else { todoOk = false; drawSched(std::string("불러오지 못했어요\n") + err.c_str()); }
+    lastInteract = millis();
+    return;
+  }
+  if (schedViaNotion()) {
+    if (weekOk && millis() - weekAt < 60000UL) { drawSched(""); return; }
+    drawSched("일정을 불러오는 중이에요");
+    if (fetchNotionWeek(err)) { weekOk = true; weekAt = millis(); drawSched(""); }
+    else { weekOk = false; drawSched(std::string("일정을 불러오지 못했어요\n") + err.c_str()); }
+    lastInteract = millis();
+    return;
+  }
+  if (cfgCal.length() == 0) { drawSched("달력이 아직 연결되지 않았어요\n설정 메뉴에서 달력 주소를 넣어 주세요"); return; }
   if (schedOk[i] && millis() - schedAt[i] < 60000UL) { drawSched(""); return; }
   drawSched("일정을 불러오는 중이에요");
   std::vector<ui::Event> ev;
-  String err;
   if (fetchSchedule(i, ev, err)) {
     schedEv[i] = ev;
     schedOk[i] = true;
@@ -1703,6 +1949,9 @@ static void handleRoot() {
   JsonDocument doc;
   doc["pin"] = setPin;
   doc["cal"] = cfgCal;
+  doc["nt"] = cfgNtok.length() > 0;
+  doc["nd"] = cfgNdb;
+  doc["nk"] = cfgNtd;
   doc["news"] = cfgNews;
   doc["ver"] = FW_VERSION;
   doc["ssid"] = wifiSsid;
@@ -1775,6 +2024,15 @@ static void handleSave() {
     links += n + "\t" + u + "\n";
   }
   prefs.putString("cal", cal.c_str());
+  {
+    std::string nt = trim(std::string(server.arg("ntok").c_str()));
+    if (nt == "-") prefs.putString("ntok", "");
+    else if (!nt.empty()) prefs.putString("ntok", nt.c_str());
+    prefs.putString("ndb", trim(std::string(server.arg("ndb").c_str())).c_str());
+    prefs.putString("ntd", trim(std::string(server.arg("ntd").c_str())).c_str());
+    nsSched = NSchema();
+    nsTodo = NSchema();
+  }
   prefs.putString("news", news.c_str());
   {
     std::string wn = trim(std::string(server.arg("wname").c_str()));
@@ -1797,6 +2055,7 @@ static void handleSave() {
   loadConfig();
   pickReset();
   schedOk[0] = schedOk[1] = false;
+  weekOk = todoOk = false;
   server.send(200, "text/plain", invChanged ? "RESTART" : "OK");
   if (invChanged) {  // 화면 신호 설정은 다시 켜야 적용됨
     delay(800);
@@ -1937,7 +2196,7 @@ static void openApp(App a) {
   switch (a) {
     case APP_HOME: drawHome(); break;
     case APP_TIMER: drawTimerFull(); break;
-    case APP_SCHED: schedTomorrow = false; schedOk[0] = schedOk[1] = false; loadSched(); break;  // 열 때마다 새로 받음
+    case APP_SCHED: schedMode = 0; schedTomorrow = false; schedOk[0] = schedOk[1] = false; weekOk = todoOk = false; loadSched(); break;  // 열 때마다 새로 받음
     case APP_PICK: drawPickFull(pickLast > 0); break;
     case APP_LINKS: ui::renderLinks(*frame, nowWday(), cfgLinks); presentAll(); break;
     case APP_NEWS: loadNews(); break;
@@ -2046,7 +2305,18 @@ static void appLoop() {
     case APP_SCHED: {
       const ui::Btn b = ui::SC_TOGGLE;
       if (home) openApp(APP_HOME);
-      else if (tap && ui::hit(b, tx, ty)) { schedTomorrow = !schedTomorrow; loadSched(); }
+      else if (tap && ui::hit(b, tx, ty)) { schedNextMode(); loadSched(); }
+      else if (tap && schedMode == 3) {
+        for (int r = 0; r < (int)todoItems.size() && r < ui::SC_ROWS; r++) {
+          if (!ui::hit(ui::scRowRect(r), tx, ty)) continue;
+          if (!todoItems[r].canDone) break;
+          String err;
+          drawSched("완료 처리 중…");
+          if (notionTodoDone(todoItems[r].id, err)) todoItems.erase(todoItems.begin() + r);
+          drawSched(err.length() ? std::string("완료 처리 실패\n") + err.c_str() : "");
+          break;
+        }
+      }
       else if (idle > 90000UL) goStart();
       break;
     }

@@ -176,6 +176,16 @@ int main(int argc, char** argv) {
   E("16:30", "17:00", "학부모 상담", false);
   ui::renderSchedule(s, 1, false, "12월 7일 월요일", ev, "", 11 * 60 + 52); dump(s, out + "/schedule.rgb");
   ui::renderSchedule(s, 1, false, "12월 7일 월요일", {}, "달력이 아직 연결되지 않았어요\n설정 메뉴에서 달력 주소를 넣어 주세요", -1); dump(s, out + "/schedule_none.rgb");
+  {
+    std::string lab[7] = {"오늘", "내일", "수 12/9", "목 12/10", "금 12/11", "토 12/12", "일 12/13"};
+    std::vector<ui::Event> wk[7];
+    wk[0] = ev; wk[1].push_back(ev[1]); wk[3].push_back(ev[3]); wk[3].push_back(ev[4]); wk[5].push_back(ev[0]);
+    ui::renderWeek(s, 1, lab, wk, "", "할 일 보기"); dump(s, out + "/week.rgb");
+    std::vector<ui::TodoItem> td;
+    const char* T[] = {"학부모 상담 자료 준비하기", "과학실 현미경 점검", "생활기록부 입력", "STEAM 부품 주문", "교무회의 안건 제출"};
+    for (int i = 0; i < 5; i++) { ui::TodoItem t; t.title = T[i]; t.due = i % 2 ? "12/9" : ""; td.push_back(t); }
+    ui::renderTodo(s, 1, td, "", "오늘 보기"); dump(s, out + "/todo.rgb");
+  }
   ui::renderPicker(s, 1, 17, 25, true);
   ui::drawPickResult(s, 1, 14, "", true, false); dump(s, out + "/picker.rgb");
   ui::renderPicker(s, 1, 17, 25, true);
