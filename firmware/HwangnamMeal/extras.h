@@ -7,12 +7,12 @@ namespace ui {
 static constexpr bool WIDE = (W >= 700);
 
 // ============================================================ 메뉴
-enum MenuId { MI_MEAL, MI_SCHED, MI_NEWS, MI_WEATHER, MI_QUOTE, MI_CLOCK, MI_FRAME, MI_TIMER, MI_PICK, MI_GAME, MI_LINKS, MI_WIFI, MI_PC, MI_SETTINGS, MI_COUNT };
+enum MenuId { MI_MEAL, MI_SCHED, MI_NEWS, MI_WEATHER, MI_QUOTE, MI_CLOCK, MI_FRAME, MI_TIMER, MI_PICK, MI_GAME, MI_LINKS, MI_WIFI, MI_PC, MI_SETTINGS, MI_CLASS, MI_COUNT };
 
 inline Btn menuRect(int i) {
   if (WIDE) {
-    const int w = (W - 40 - 6 * 12) / 7, h = 168;
-    return {20 + (i % 7) * (w + 12), 112 + (i / 7) * (h + 14), w, h};
+    const int w = (W - 40 - 6 * 12) / 7, h = 112;
+    return {20 + (i % 7) * (w + 12), 104 + (i / 7) * (h + 8), w, h};
   }
   const int w = 104, h = 88;
   return {16 + (i % 4) * (w + 10), 92 + (i / 4) * (h + 8), w, h};
@@ -102,6 +102,16 @@ inline void menuIcon(Spr& s, MenuId id, int cx, int cy, int r) {
       s.fillTriangle(X(0), Y(6), X(4), Y(1.5f), X(7.5f), Y(6), WHITE);
       break;
     }
+    case MI_CLASS: {  // 교실(칠판)
+      const uint32_t bg = 0x2F9E6B;
+      iconBase(s, cx, cy, r, bg);
+      s.fillRoundRect(X(-9), Y(-6.5f), Z(18), Z(12), Z(1.5f), WHITE);
+      s.fillRoundRect(X(-7.5f), Y(-5), Z(15), Z(9), Z(1), bg);
+      s.fillRect(X(-5), Y(-2.5f), Z(7), Z(1), WHITE);
+      s.fillRect(X(-5), Y(0.5f), Z(10), Z(1), WHITE);
+      s.fillRect(X(-9), Y(6.5f), Z(18), Z(1.4f), WHITE);
+      break;
+    }
     case MI_GAME: {  // 풍선
       const uint32_t bg = 0x15AABF;
       iconBase(s, cx, cy, r, bg);
@@ -125,15 +135,15 @@ inline void renderMenu(Spr& s, int wday, const std::string& date, int hh, int mm
     snprintf(b, sizeof b, "%02d:%02d", hh % 100, mm % 100);
     text(s, FONT_HEAD, b, W - 22, ty, th.accent2, TD::middle_right);
   }
-  static const char* NAMES[MI_COUNT] = {"급식", "일정", "뉴스", "날씨", "한마디", "시계", "액자", "타이머", "발표 뽑기", "게임", "바로가기", "와이파이", "PC화면", "설정"};
+  static const char* NAMES[MI_COUNT] = {"급식", "일정", "뉴스", "날씨", "한마디", "시계", "액자", "타이머", "발표 뽑기", "게임", "바로가기", "와이파이", "PC화면", "설정", "교실"};
   for (int i = 0; i < MI_COUNT; i++) {
     Btn b = menuRect(i);
     softShadow(s, b.x, b.y + 8, b.w, b.h, 22, 18, 70);
     blendRoundRect(s, b.x, b.y, b.w, b.h, 22, WHITE, 42, 18);
     strokeRoundRect(s, b.x, b.y, b.w, b.h, 22, WHITE, 110, 30);
     if (WIDE) {
-      menuIcon(s, (MenuId)i, b.x + b.w / 2, b.y + 66, 34);
-      text(s, FONT_LABEL, NAMES[i], b.x + b.w / 2, b.y + 134, WHITE, TD::middle_center);
+      menuIcon(s, (MenuId)i, b.x + b.w / 2, b.y + 44, 27);
+      text(s, FONT_LABEL, NAMES[i], b.x + b.w / 2, b.y + 90, WHITE, TD::middle_center);
     } else {
       menuIcon(s, (MenuId)i, b.x + b.w / 2, b.y + 33, 21);
       text(s, FONT_LABEL, NAMES[i], b.x + b.w / 2, b.y + 69, WHITE, TD::middle_center);

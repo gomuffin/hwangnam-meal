@@ -5,3 +5,4 @@
 #include "apps_wide.h"
 #endif
 #include "extras.h"
+#include "classroom.h"

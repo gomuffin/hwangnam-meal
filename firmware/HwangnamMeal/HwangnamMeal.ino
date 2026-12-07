@@ -71,7 +71,7 @@ std::vector<Page> pages;
 int curPage = 0, homePage = 0, builtDay = -1;
 
 // 메뉴에서 여는 앱
-enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS, APP_NEWS, APP_GAME, APP_ARTICLE, APP_CLOCK, APP_FRAME, APP_WEATHER, APP_BUDDY, APP_WIFI, APP_QUOTE, APP_PCVIEW, APP_LOCK };
+enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS, APP_NEWS, APP_GAME, APP_ARTICLE, APP_CLOCK, APP_FRAME, APP_WEATHER, APP_BUDDY, APP_WIFI, APP_QUOTE, APP_PCVIEW, APP_LOCK, APP_CLASS };
 App app = APP_MEAL;
 int homeMinute = -1, lastBright = -1, clockSec = -1, clockStyle = 0;
 App qrBack = APP_LINKS;              // QR 화면에서 돌아갈 곳
@@ -111,6 +111,10 @@ static const char* DEFAULT_NEWS = "https://www.yna.co.kr/rss/news.xml";         
 static const char* GOOGLE_NEWS = "https://news.google.com/rss?hl=ko&gl=KR&ceid=KR:ko";          // 예비 (제목만)
 bool cfgPclkInv = false;             // 화면 신호 반전 (자글거리는 점이 보일 때)
 int cfgCount = 25;                   // 학생 수
+std::string cfgMemo, cfgTtab;          // 알림장, 요일별 시간표
+int cfgTtStart = 540, cfgTtCl = 40, cfgTtBk = 10, cfgTtLu = 50;  // 교시 설정(분)
+static void clLoadCfg();
+static void clSaveForm();
 std::vector<std::string> cfgNames;   // 학생 이름 (선택)
 std::vector<ui::Link> cfgLinks;      // 바로가기
 
@@ -1063,6 +1067,7 @@ static void pickReset() {
 }
 static void loadConfig() {
   loadFrameCfg();
+  clLoadCfg();
   cfgWxName = prefs.getString("wname", "경주");
   if (cfgWxName.length() == 0) cfgWxName = "경주";
   cfgWxLat = prefs.getFloat("wlat", 35.8562f);
@@ -2424,6 +2429,9 @@ static void handleRoot() {
   doc["wlon"] = String(cfgWxLon, 4);
   doc["inv"] = cfgPclkInv;
   doc["count"] = cfgCount;
+  { char tb[8]; snprintf(tb, sizeof tb, "%02d:%02d", cfgTtStart / 60 % 24, cfgTtStart % 60); doc["tst"] = tb; }
+  doc["tcl"] = cfgTtCl; doc["tbk"] = cfgTtBk; doc["tlu"] = cfgTtLu;
+  doc["ttab"] = cfgTtab; doc["memo"] = cfgMemo;
   std::string names;
   for (size_t i = 0; i < cfgNames.size(); i++) { names += cfgNames[i]; names += "\n"; }
   doc["names"] = names;
@@ -2501,6 +2509,7 @@ static void handleSave() {
   prefs.putInt("count", count);
   prefs.putString("names", names.c_str());
   prefs.putString("links", links.c_str());
+  clSaveForm();
   applyFrameForm();
   loadConfig();
   pickReset();
@@ -2637,6 +2646,165 @@ static void handleFrameSave() {
   sendPage(200, PAGE_SAVED);
 }
 
+// ---------------- 교실 (시간표 · 알림장 · 모둠 · 스티커) ----------------
+static int clPage = 0;  // 0 허브, 1 시간표, 2 알림장, 3 모둠, 4 스티커
+static int clSec = -1, gmN = 5;
+static bool gmShuffled = false;
+static std::vector<std::string> gmMembers;
+static int stkScore[ui::ST_TEAMS] = {0};
+static void clLoadCfg() {
+  cfgMemo = prefs.getString("memo", "").c_str();
+  cfgTtab = prefs.getString("ttab", "").c_str();
+  cfgTtStart = prefs.getInt("tst", 540);
+  cfgTtCl = prefs.getInt("tcl", 40);
+  cfgTtBk = prefs.getInt("tbk", 10);
+  cfgTtLu = prefs.getInt("tlu", 50);
+  gmN = prefs.getInt("gn", 5);
+  if (gmN < 2) gmN = 2;
+  if (gmN > 8) gmN = 8;
+  String st = prefs.getString("stk", "");
+  int k = 0;
+  for (int i = 0; i < ui::ST_TEAMS; i++) stkScore[i] = 0;
+  for (int i = 0; i < (int)st.length() && k < ui::ST_TEAMS;) {
+    int j = st.indexOf(',', i);
+    if (j < 0) j = st.length();
+    stkScore[k++] = st.substring(i, j).toInt();
+    i = j + 1;
+  }
+}
+static void clSaveForm() {
+  if (!server.hasArg("tst")) return;
+  std::string tst = server.arg("tst").c_str();
+  int hh = 9, mm = 0;
+  if (sscanf(tst.c_str(), "%d:%d", &hh, &mm) == 2 && hh >= 0 && hh < 24 && mm >= 0 && mm < 60) prefs.putInt("tst", hh * 60 + mm);
+  auto clampI = [](int v, int lo, int hi, int def) { return v < lo ? def : (v > hi ? hi : v); };
+  prefs.putInt("tcl", clampI(atoi(server.arg("tcl").c_str()), 10, 90, 40));
+  prefs.putInt("tbk", clampI(atoi(server.arg("tbk").c_str()), 0, 60, 10));
+  prefs.putInt("tlu", clampI(atoi(server.arg("tlu").c_str()), 0, 120, 50));
+  std::string tt = server.arg("ttab").c_str(), memo = server.arg("memo").c_str();
+  replaceAll(tt, "\r", "");
+  replaceAll(memo, "\r", "");
+  if (tt.size() > 600) tt.resize(600);
+  if (memo.size() > 900) memo.resize(900);
+  prefs.putString("ttab", tt.c_str());
+  prefs.putString("memo", memo.c_str());
+}
+static void stkSave() {
+  String o;
+  for (int i = 0; i < ui::ST_TEAMS; i++) { if (i) o += ","; o += String(stkScore[i]); }
+  prefs.putString("stk", o);
+}
+static void ttBuild(ui::TtView& v, const struct tm& t, bool valid) {
+  std::vector<std::string> row;
+  int wd = valid ? t.tm_wday : 0;
+  if (wd >= 1 && wd <= 5) {
+    size_t a = 0;
+    int line = 0;
+    while (a <= cfgTtab.size() && line < wd) {
+      size_t b = cfgTtab.find('\n', a);
+      if (b == std::string::npos) b = cfgTtab.size();
+      if (line == wd - 1) {
+        std::string l = cfgTtab.substr(a, b - a), cur;
+        for (char c : l) {
+          if (c == ',' || c == ' ' || c == '\t') { if (!cur.empty()) row.push_back(cur); cur.clear(); }
+          else cur += c;
+        }
+        if (!cur.empty()) row.push_back(cur);
+      }
+      line++;
+      a = b + 1;
+    }
+  }
+  for (int i = 0; i < ui::TT_N; i++) {
+    v.subj[i] = i < (int)row.size() ? row[i] : std::string();
+    v.sm[i] = cfgTtStart + i * (cfgTtCl + cfgTtBk) + (i >= 4 ? cfgTtLu : 0);
+    v.em[i] = v.sm[i] + cfgTtCl;
+  }
+  int now = valid ? t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec : 0;
+  v.state = 4;
+  if (!valid || wd < 1 || wd > 5) return;
+  if (now < v.sm[0] * 60) { v.state = 0; v.cur = 0; v.remain = v.sm[0] * 60 - now; return; }
+  for (int i = 0; i < ui::TT_N; i++) {
+    if (now >= v.sm[i] * 60 && now < v.em[i] * 60) { v.state = 1; v.cur = i; v.remain = v.em[i] * 60 - now; return; }
+    if (i < ui::TT_N - 1 && now >= v.em[i] * 60 && now < v.sm[i + 1] * 60) {
+      v.state = (i == 3 && cfgTtLu > 0) ? 3 : 2;
+      v.cur = i + 1;
+      v.remain = v.sm[i + 1] * 60 - now;
+      return;
+    }
+  }
+}
+static void clDrawTt() {
+  struct tm t;
+  bool ok = localNow(t);
+  ui::TtView v;
+  ttBuild(v, t, ok);
+  int wd = nowWday();
+  if (clSec < 0) ui::renderTtBase(*base, wd);
+  copyAll(frame, base);
+  ui::drawTt(*frame, wd, v);
+  presentAll();
+  clSec = ok ? t.tm_sec : 0;
+}
+static void gmShuffle() {
+  int total = pickTotal();
+  std::vector<int> ids;
+  for (int i = 1; i <= total; i++) ids.push_back(i);
+  for (int i = total - 1; i > 0; i--) { int j = (int)random((long)i + 1); int tmp = ids[i]; ids[i] = ids[j]; ids[j] = tmp; }
+  gmMembers.assign(gmN, std::string());
+  for (int i = 0; i < total; i++) {
+    std::string nm = pickName(ids[i]);
+    if (nm.empty()) nm = std::to_string(ids[i]) + "번";
+    std::string& g = gmMembers[i % gmN];
+    if (!g.empty()) g += ", ";
+    g += nm;
+  }
+  gmShuffled = true;
+}
+static const char* const CL_NAMES[] = {"시간표", "알림장", "모둠 뽑기", "칭찬 스티커"};
+static const char* const CL_SUBS[] = {"카운트다운", "오늘 전달 사항", "모둠 섞기", "모둠 점수판"};
+static int clHubN() { return 4; }
+static void clDraw() {
+  int wd = nowWday();
+  switch (clPage) {
+    case 0: ui::renderClassHub(*frame, wd, CL_NAMES, CL_SUBS, clHubN()); presentAll(); break;
+    case 1: clSec = -1; clDrawTt(); break;
+    case 2: ui::renderMemo(*frame, wd, dayTitle(0), cfgMemo); presentAll(); break;
+    case 3: ui::renderGroups(*frame, wd, gmN, gmMembers, gmShuffled); presentAll(); break;
+    case 4: ui::renderStickers(*frame, wd, stkScore); presentAll(); break;
+  }
+}
+static void clOpen(int page) {
+  clPage = page;
+  lastInteract = millis();
+  clDraw();
+}
+static void clLoop(bool tap, int tx, int ty, bool home) {
+  if (home) { if (clPage == 0) openApp(APP_HOME); else clOpen(0); return; }
+  if (tap) lastInteract = millis();
+  if (clPage == 0) {
+    if (tap) for (int i = 0; i < clHubN(); i++) if (ui::hit(ui::clHubRect(i, clHubN()), tx, ty)) { clOpen(i + 1); return; }
+  } else if (clPage == 1) {
+    struct tm t;
+    if (localNow(t) && t.tm_sec != clSec) clDrawTt();
+  } else if (clPage == 3 && tap) {
+    if (ui::hit(ui::GM_MINUS, tx, ty) && gmN > 2) { gmN--; prefs.putInt("gn", gmN); gmShuffled = false; clDraw(); }
+    else if (ui::hit(ui::GM_PLUS, tx, ty) && gmN < 8) { gmN++; prefs.putInt("gn", gmN); gmShuffled = false; clDraw(); }
+    else if (ui::hit(ui::GM_SHUF, tx, ty)) { gmShuffle(); clDraw(); }
+  } else if (clPage == 4 && tap) {
+    for (int i = 0; i < ui::ST_TEAMS; i++) {
+      ui::Btn b = ui::stCard(i);
+      if (!ui::hit(b, tx, ty)) continue;
+      stkScore[i] += (tx < b.x + b.w / 2) ? -1 : 1;
+      if (stkScore[i] < 0) stkScore[i] = 0;
+      stkSave();
+      clDraw();
+      return;
+    }
+    if (ui::hit(ui::ST_RESET, tx, ty)) { for (int i = 0; i < ui::ST_TEAMS; i++) stkScore[i] = 0; stkSave(); clDraw(); }
+  }
+}
+
 // ---------------- 앱 전환 ----------------
 static void leaveApps() {
   if (app == APP_FRAME) frLeave();
@@ -2673,6 +2841,7 @@ static void openApp(App a) {
     case APP_PCVIEW: pcOpen(); break;
     case APP_LOCK: lkIn = ""; lkMsg.clear(); ui::renderLock(*frame, nowWday(), 0, 4, ""); presentAll(); break;
     case APP_QUOTE: quoteOpen(); break;
+    case APP_CLASS: clOpen(0); break;
     case APP_SETTINGS:
       setPin = String(1000 + (int)random(9000L));
       if (WiFi.status() == WL_CONNECTED) { server.begin(); serverOn = true; }
@@ -2769,6 +2938,8 @@ static void appLoop() {
             case ui::MI_PICK: openApp(APP_PICK); break;
             case ui::MI_GAME: openApp(APP_GAME); break;
             case ui::MI_LINKS: openApp(APP_LINKS); break;
+            case ui::MI_CLASS: openApp(APP_CLASS); break;
+            case ui::MI_SETTINGS: openApp(APP_SETTINGS); break;
             default: openApp(APP_SETTINGS); break;
           }
           return;
@@ -2790,6 +2961,10 @@ static void appLoop() {
       else if (idle > 90000UL && schedMode != 5 && schedMode != 6) goStart();
       break;
     }
+    case APP_CLASS:
+      clLoop(tap, tx, ty, home);
+      if (idle > 600000UL) goStart();
+      break;
     case APP_PICK: {
       const ui::Btn bg = ui::PK_GO, br = ui::PK_RESET, bm = ui::PK_MODE;
       if (home) openApp(APP_HOME);

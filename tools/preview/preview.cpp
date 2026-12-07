@@ -80,6 +80,20 @@ int main(int argc, char** argv) {
 
   // ---- 메뉴와 앱 화면
   ui::renderMenu(s, 1, "12월 7일 월요일", 11, 52); dump(s, out + "/home.rgb");
+  {
+    const char* cn[] = {"시간표", "알림장", "모둠 뽑기", "칭찬 스티커"};
+    const char* cs[] = {"카운트다운", "오늘 전달 사항", "모둠 섞기", "모둠 점수판"};
+    ui::renderClassHub(s, 1, cn, cs, 4); dump(s, out + "/cl_hub.rgb");
+    ui::TtView v; v.state = 1; v.cur = 2; v.remain = 1234;
+    const char* sj[] = {"국어", "수학", "과학", "체육", "사회", "창체"};
+    for (int i = 0; i < 6; i++) { v.subj[i] = sj[i]; v.sm[i] = 540 + i * 50 + (i >= 4 ? 50 : 0); v.em[i] = v.sm[i] + 40; }
+    ui::renderTtBase(s, 1); ui::drawTt(s, 1, v); dump(s, out + "/cl_tt.rgb");
+    ui::renderMemo(s, 1, "12월 7일 월요일", "내일 준비물: 색연필, 가위, 풀\n오늘 숙제: 수학익힘 30쪽\n\n금요일 현장체험학습 동의서 제출"); dump(s, out + "/cl_memo.rgb");
+    std::vector<std::string> gm = {"김하늘, 이바다, 박구름, 최나무, 정별", "강산, 윤슬, 한결, 서진, 도윤", "하준, 지우, 서연, 민준, 예은", "시우, 아린, 건우, 소율, 이안", "유나, 지호, 채원, 태오, 나은"};
+    ui::renderGroups(s, 1, 5, gm, true); dump(s, out + "/cl_gm.rgb");
+    int sc[6] = {3, 5, 0, 12, 7, 1};
+    ui::renderStickers(s, 1, sc); dump(s, out + "/cl_stk.rgb");
+  }
   for (int md = 0; md < 5; md++) {
     pf::drawMood(s, md, 0.85f, 3000 + md * 20000, ui::W, ui::H);
     ui::text(s, FONT_LABEL, "23:41", ui::W / 2, ui::H - 34, pf::toU32({255, 240, 220}, 0.5f), ui::TD::middle_center);

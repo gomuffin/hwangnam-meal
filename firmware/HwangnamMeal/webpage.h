@@ -132,6 +132,12 @@ static const char PAGE_FORM[] = R"HTML(<header class="top"><div class="brand"><b
 <div class="f" style="margin-top:8px"><span class="l">학생 수 (이름이 없으면 1번부터 이 번호까지 뽑습니다)</span><input name="count" id="count" type="number" min="1" max="60" inputmode="numeric"></div>
 <div class="f"><span class="l">학생 이름 (선택) — 한 줄에 한 명씩, 번호 순서대로</span><textarea name="names" id="names" placeholder="김하늘&#10;이바다&#10;박구름"></textarea></div>
 <p class="hint" style="margin-top:8px">이름은 이 디스플레이에만 저장되고 인터넷에는 올라가지 않습니다.</p></div>
+<div class="card"><h2>🏫 교실: 시간표 · 알림장</h2>
+<p class="hint">메뉴의 [교실]에서 쓰입니다. 시간표 화면은 쉬는 시간·수업 끝까지 남은 시간을 세어 줍니다.</p>
+<div class="f" style="margin-top:8px"><span class="l">1교시 시작 시각</span><input name="tst" id="tst" type="time"></div>
+<div class="f"><span class="l">수업 시간(분) · 쉬는 시간(분) · 4교시 뒤 점심시간(분)</span><div style="display:flex;gap:8px"><input name="tcl" id="tcl" type="number" min="10" max="90"><input name="tbk" id="tbk" type="number" min="0" max="60"><input name="tlu" id="tlu" type="number" min="0" max="120"></div></div>
+<div class="f"><span class="l">요일별 시간표 — 월~금 5줄, 한 줄에 6교시를 쉼표로</span><textarea name="ttab" id="ttab" placeholder="국어,수학,과학,체육,사회,창체&#10;..."></textarea></div>
+<div class="f"><span class="l">오늘의 알림장 (줄바꿈 그대로 표시)</span><textarea name="memo" id="memo" placeholder="내일 준비물: 색연필, 가위&#10;오늘 숙제: 수학익힘 30쪽"></textarea></div></div>
 <div class="card"><h2>🔗 바로가기 (최대 6개)</h2>
 <p class="hint">버튼 이름과 주소를 넣으세요. 디스플레이에서 누르면 USB로 연결된 PC에서 열리고 QR 코드도 표시됩니다.</p>
 <div id="links"></div></div>
@@ -172,6 +178,7 @@ $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) tab(b.da
 // 값 채우기
 $('ver').textContent = 'v' + C.ver;
 $('iv').textContent = C.ver; $('iw').textContent = C.ssid || '(연결 안 됨)'; $('ia').textContent = C.ip || '-'; $('is').textContent = C.w + ' × ' + C.h;
+$('tst').value = C.tst || '09:00'; $('tcl').value = C.tcl; $('tbk').value = C.tbk; $('tlu').value = C.tlu; $('ttab').value = C.ttab || ''; $('memo').value = C.memo || '';
 $('cal').value = C.cal; $('ndb').value = C.nd || ''; if (C.nt) $('ntok').placeholder = '●●●● 저장됨 (비워 두면 유지, - 입력 시 삭제)'; $('news').value = C.news; $('inv').checked = !!C.inv; $('count').value = C.count; $('names').value = C.names;
 for (const id of ['ns', 'ne']) for (let h = 0; h < 24; h++) { const o = document.createElement('option'); o.value = h; o.textContent = h + '시'; $(id).append(o); }
 $('fi').value = C.fi; $('fr').checked = !!C.fr; $('fa').value = C.fa; $('bd').value = C.bd; $('st0').value = C.st; $('rk').value = C.rk; $('lk').value = C.lk || ''; $('na').checked = !!C.na;
