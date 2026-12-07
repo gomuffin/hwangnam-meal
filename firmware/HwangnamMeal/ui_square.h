@@ -60,13 +60,13 @@ inline void detectByteOrder(Spr& s) {
 struct Theme { uint32_t top, bottom, glowA, glowB, accent, accent2; };
 inline const Theme& themeFor(int wday) {
   static const Theme T[7] = {
-    {0x1B2A6B, 0x070B24, 0x5B6CFF, 0xB06BFF, 0x8EA2FF, 0xD6C2FF},  // 일
-    {0x7A2048, 0x1E0F2E, 0xFF6B8B, 0xFFB36B, 0xFF8FA3, 0xFFD39A},  // 월
-    {0x7A3A12, 0x24100E, 0xFF9F43, 0xFF5E57, 0xFFB061, 0xFFE3A3},  // 화
-    {0x0F5C55, 0x06202A, 0x1DD1A1, 0x48DBFB, 0x4BE8B6, 0xB4FFE4},  // 수
-    {0x153E8A, 0x0A1030, 0x54A0FF, 0x00D2D3, 0x74B5FF, 0xA6F4FF},  // 목
-    {0x4B1E83, 0x150A2E, 0xA55EEA, 0xFF6BCB, 0xC69AFF, 0xFFB3E9},  // 금
-    {0x123A5C, 0x050B1E, 0x2E86DE, 0x7B61FF, 0x7DBDFF, 0xC9BEFF},  // 토
+    {0x9A86F5, 0x5A47B0, 0xFFB8F2, 0x86E4FF, 0xFFE0F7, 0xFFF3B0},  // 일 라벤더
+    {0xFF86B5, 0xC24A8C, 0xFFE3A8, 0xFFA3DB, 0xFFF1C8, 0xFFF8DC},  // 월 딸기우유
+    {0xFFA573, 0xD0594A, 0xFFE8A6, 0xFF8FB5, 0xFFF2BE, 0xFFFBD6},  // 화 복숭아
+    {0x4AD6BA, 0x2A8C9B, 0xD2FFE6, 0xA3EAFF, 0xEBFFD3, 0xFFFFDA},  // 수 민트
+    {0x6DBBFF, 0x5069D2, 0xC4F2FF, 0xDEC0FF, 0xFFF5BE, 0xE6FAFF},  // 목 하늘
+    {0xBC84FF, 0x8445BE, 0xFFA3E6, 0xA3DEFF, 0xFFE3F8, 0xFFF2B0},  // 금 포도
+    {0xFFB04A, 0xD06475, 0xFFF2A8, 0xFFA3D0, 0xFFFBD6, 0xFFFFE6},  // 토 레모네이드
   };
   return T[(wday % 7 + 7) % 7];
 }
@@ -253,24 +253,42 @@ inline void drawBackground(Spr& s, const Theme& th, uint32_t seed) {
       float r = T.r + (B.r - T.r) * t, g = T.g + (B.g - T.g) * t, bl = T.b + (B.b - T.b) * t;
       float dx = x - ax, dy = y - ay;
       float ia = 1.f - (dx * dx + dy * dy) / ar2;
-      if (ia > 0) { ia = ia * ia * 0.50f; r += (GA.r - r) * ia; g += (GA.g - g) * ia; bl += (GA.b - bl) * ia; }
+      if (ia > 0) { ia = ia * ia * 0.34f; r += (GA.r - r) * ia; g += (GA.g - g) * ia; bl += (GA.b - bl) * ia; }
       dx = x - bx; dy = y - by;
       float ib = 1.f - (dx * dx + dy * dy) / br2;
-      if (ib > 0) { ib = ib * ib * 0.38f; r += (GB.r - r) * ib; g += (GB.g - g) * ib; bl += (GB.b - bl) * ib; }
+      if (ib > 0) { ib = ib * ib * 0.30f; r += (GB.r - r) * ib; g += (GB.g - g) * ib; bl += (GB.b - bl) * ib; }
       int d = bayer[((y & 3) << 2) | (x & 3)];
       int R = (int)r + ((d * 8) >> 4) - 4, G = (int)g + ((d * 4) >> 4) - 2, Bb = (int)bl + ((d * 8) >> 4) - 4;
       R = R < 0 ? 0 : (R > 255 ? 255 : R); G = G < 0 ? 0 : (G > 255 ? 255 : G); Bb = Bb < 0 ? 0 : (Bb > 255 ? 255 : Bb);
       b[y * W + x] = pack(R, G, Bb);
     }
   }
-  // 반짝이는 별
+  // 귀여운 장식: 몽글몽글 거품, 하트, 반짝이
   uint32_t st = seed * 2654435761u + 12345u;
   auto rnd = [&]() { st = st * 1664525u + 1013904223u; return st >> 8; };
-  for (int i = 0; i < 46; i++) {
-    int x = (int)(rnd() % W), y = (int)(rnd() % H);
-    int a = 60 + (int)(rnd() % 150);
-    if (rnd() % 7 == 0) glow(s, x, y, 5.5f, WHITE, a / 2);
-    blendPx(b[y * W + x], 255, 255, 255, a);
+  for (int i = 0; i < 9; i++) {  // 거품
+    int x = (int)(rnd() % W), y = (int)(rnd() % H), r = 8 + (int)(rnd() % 26);
+    glow(s, x, y, (float)r * 1.5f, WHITE, 26);
+    for (int a = 0; a < 40; a++) {
+      float an = a * 0.15708f;
+      int px0 = x + (int)(cosf(an) * r), py0 = y + (int)(sinf(an) * r);
+      if (px0 >= 0 && py0 >= 0 && px0 < W && py0 < H) blendPx(b[py0 * W + px0], 255, 255, 255, 70);
+    }
+    int hx = x - r / 3, hy = y - r / 3;
+    if (hx >= 0 && hy >= 0 && hx < W && hy < H) glow(s, hx, hy, (float)r * 0.35f, WHITE, 60);
+  }
+  for (int i = 0; i < 9; i++) {  // 하트와 반짝이(별)
+    int cx = 10 + (int)(rnd() % (W - 20)), cy = 10 + (int)(rnd() % (H - 20));
+    int sz = 7 + (int)(rnd() % 9), alpha = 55 + (int)(rnd() % 80);
+    bool heart = (i % 2) == 0;
+    for (int yy = -sz; yy <= sz; yy++) for (int xx = -sz; xx <= sz; xx++) {
+      float fx = (float)xx / sz, fy = (float)yy / sz;
+      bool in;
+      if (heart) { float hx = fx * 1.25f, hy = -fy * 1.25f + 0.2f; float q = hx * hx + hy * hy - 1; in = q * q * q - hx * hx * hy * hy * hy <= 0; }
+      else in = sqrtf(fabsf(fx)) + sqrtf(fabsf(fy)) <= 1.f;
+      int X = cx + xx, Y = cy + yy;
+      if (in && X >= 0 && Y >= 0 && X < W && Y < H) blendPx(b[Y * W + X], 255, 255, 255, alpha);
+    }
   }
 }
 
