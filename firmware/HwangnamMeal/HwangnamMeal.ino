@@ -95,7 +95,7 @@ uint32_t gmLast = 0;
 bool gmPrevDown = false;
 
 // 설정값 (기기에만 저장)
-struct NSchema { String id, title, date, check, status; };
+struct NSchema { String id, src, title, date, check, status; };
 NSchema nsSched, nsTodo;
 String cfgNtok, cfgNdb, cfgNtd;      // 노션 토큰, 일정 DB, 할 일 DB
 String cfgCal;                       // 구글 달력 Apps Script 주소
@@ -1250,7 +1250,7 @@ static bool notionCall(const char* method, const String& path, const String& bod
   http.addHeader("Content-Type", "application/json");
   int code = body.length() || String(method) != "GET" ? http.sendRequest(method, body) : http.GET();
   if (code != 200) {
-    err = code == 401 ? "토큰이 맞지 않아요" : code == 404 ? "DB를 찾을 수 없어요(연결 추가 확인)" : "노션 응답 " + String(code);
+    err = code == 401 ? "토큰이 맞지 않아요" : code == 404 ? "찾을 수 없어요(노션에서 이 DB에 연결 추가했는지 확인)" : "노션 응답 " + String(code);
     http.end();
     return false;
   }
@@ -1263,12 +1263,29 @@ static bool notionCall(const char* method, const String& path, const String& bod
 static bool notionSchema(const String& dbUrl, NSchema& ns, String& err) {
   String id = nid(dbUrl);
   if (id.length() == 0) { err = "DB 주소를 확인해 주세요"; return false; }
-  if (ns.id == id && ns.title.length()) return true;
+  if (ns.src == id && ns.title.length()) return true;
   JsonDocument filter, doc;
   filter["properties"]["*"]["type"] = true;
-  if (!notionCall("GET", "/v1/databases/" + id, "", doc, &filter, err)) return false;
+  String dbId = id;
+  if (!notionCall("GET", "/v1/databases/" + dbId, "", doc, &filter, err)) {
+    // 데이터베이스가 아니라 그 데이터베이스를 품은 '페이지' 주소일 수 있음 → 페이지 안의 데이터베이스를 찾아 봄
+    JsonDocument f2, kids;
+    f2["results"][0]["id"] = true;
+    f2["results"][0]["type"] = true;
+    String err2;
+    if (!notionCall("GET", "/v1/blocks/" + id + "/children?page_size=100", "", kids, &f2, err2)) return false;
+    dbId = "";
+    for (JsonObject b : kids["results"].as<JsonArray>()) {
+      if (String((const char*)(b["type"] | "")) == "child_database") { dbId = String((const char*)(b["id"] | "")); dbId.replace("-", ""); break; }
+    }
+    if (dbId.length() == 0) return false;
+    doc.clear();
+    err = "";
+    if (!notionCall("GET", "/v1/databases/" + dbId, "", doc, &filter, err)) return false;
+  }
   ns = NSchema();
-  ns.id = id;
+  ns.src = id;
+  ns.id = dbId;
   for (JsonPair kv : doc["properties"].as<JsonObject>()) {
     String type = kv.value()["type"] | "";
     String name = kv.key().c_str();
