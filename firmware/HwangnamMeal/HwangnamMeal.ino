@@ -95,7 +95,7 @@ uint32_t gmLast = 0;
 bool gmPrevDown = false;
 
 // 설정값 (기기에만 저장)
-struct NSchema { String id, src, title, date, check, status; };
+struct NSchema { String id, src, title, date, check, status; std::vector<String> dates; };
 NSchema nsSched, nsTodo;
 String cfgNtok, cfgNdb, cfgNtd;      // 노션 토큰, 일정 DB, 할 일 DB
 String cfgCal;                       // 구글 달력 Apps Script 주소
@@ -1290,7 +1290,7 @@ static bool notionSchema(const String& dbUrl, NSchema& ns, String& err) {
     String type = kv.value()["type"] | "";
     String name = kv.key().c_str();
     if (type == "title" && !ns.title.length()) ns.title = name;
-    else if (type == "date" && !ns.date.length()) ns.date = name;
+    else if (type == "date") { if (!ns.date.length()) ns.date = name; ns.dates.push_back(name); }
     else if (type == "checkbox" && !ns.check.length()) ns.check = name;
     else if (type == "status" && !ns.status.length()) ns.status = name;
   }
@@ -1311,27 +1311,41 @@ static String ntitle(JsonObject props, const String& name) {
 }
 static bool fetchNotionWeek(String& err) {
   if (!notionSchema(cfgNdb, nsSched, err)) return false;
-  if (!nsSched.date.length()) { err = "날짜 속성이 필요해요"; return false; }
+  if (!nsSched.dates.size()) { err = "날짜 속성이 필요해요"; return false; }
   int d0 = todayDays();
   if (!d0) { err = "시간을 아직 몰라요"; return false; }
   String a = ymdOf(d0), z = ymdOf(d0 + 6);
   JsonDocument fb;
-  JsonArray andArr = fb["filter"]["and"].to<JsonArray>();
-  JsonObject f1 = andArr.add<JsonObject>();
-  f1["property"] = nsSched.date;
-  f1["date"]["on_or_after"] = a;
-  JsonObject f2 = andArr.add<JsonObject>();
-  f2["property"] = nsSched.date;
-  f2["date"]["on_or_before"] = z;
+  JsonArray orArr = fb["filter"]["or"].to<JsonArray>();  // 날짜 속성이 여러 개면 어느 쪽이든 이번 주에 걸리면 가져옴
+  for (const String& dn : nsSched.dates) {
+    JsonArray andArr = orArr.add<JsonObject>()["and"].to<JsonArray>();
+    JsonObject f1 = andArr.add<JsonObject>();
+    f1["property"] = dn;
+    f1["date"]["on_or_after"] = a;
+    JsonObject f2 = andArr.add<JsonObject>();
+    f2["property"] = dn;
+    f2["date"]["on_or_before"] = z;
+  }
+  if (nsSched.dates.size() == 1) {  // 하나뿐이면 단순한 조건으로
+    JsonDocument one;
+    JsonArray andArr = one["filter"]["and"].to<JsonArray>();
+    JsonObject f1 = andArr.add<JsonObject>();
+    f1["property"] = nsSched.dates[0];
+    f1["date"]["on_or_after"] = a;
+    JsonObject f2 = andArr.add<JsonObject>();
+    f2["property"] = nsSched.dates[0];
+    f2["date"]["on_or_before"] = z;
+    fb["filter"].set(one["filter"]);
+  }
   JsonObject so = fb["sorts"].add<JsonObject>();
-  so["property"] = nsSched.date;
+  so["property"] = nsSched.dates[0];
   so["direction"] = "ascending";
   fb["page_size"] = 60;
   String body;
   serializeJson(fb, body);
   JsonDocument filter, doc;
   filter["results"][0]["properties"][nsSched.title]["title"][0]["plain_text"] = true;
-  filter["results"][0]["properties"][nsSched.date]["date"] = true;
+  for (const String& dn : nsSched.dates) filter["results"][0]["properties"][dn]["date"] = true;
   if (!notionCall("POST", "/v1/databases/" + nsSched.id + "/query", body, doc, &filter, err)) return false;
   for (int i = 0; i < 7; i++) weekEv[i].clear();
   String day[7];
@@ -1339,22 +1353,28 @@ static bool fetchNotionWeek(String& err) {
   for (JsonObject pg : doc["results"].as<JsonArray>()) {
     JsonObject props = pg["properties"];
     String title = ntitle(props, nsSched.title);
-    JsonObject dt = props[nsSched.date.c_str()]["date"];
-    if (title.length() == 0 || dt.isNull()) continue;
-    String st = dt["start"] | "", en = dt["end"] | "";
-    if (st.length() < 10) continue;
-    String sd = st.substring(0, 10), ed = en.length() >= 10 ? en.substring(0, 10) : sd;
-    bool timed = st.length() > 10;
-    for (int i = 0; i < 7; i++) {
-      if (day[i] < sd || day[i] > ed) continue;
-      ui::Event e;
-      e.title = title.c_str();
-      e.allDay = !timed || sd != ed;
-      if (timed && sd == ed) {
-        e.start = st.substring(11, 16).c_str();
-        if (en.length() > 15) e.end = en.substring(11, 16).c_str();
+    if (title.length() == 0) continue;
+    for (const String& dn : nsSched.dates) {
+      JsonObject dt = props[dn.c_str()]["date"];
+      if (dt.isNull()) continue;
+      String st = dt["start"] | "", en = dt["end"] | "";
+      if (st.length() < 10) continue;
+      String sd = st.substring(0, 10), ed = en.length() >= 10 ? en.substring(0, 10) : sd;
+      bool timed = st.length() > 10;
+      for (int i = 0; i < 7; i++) {
+        if (day[i] < sd || day[i] > ed) continue;
+        bool dup = false;
+        for (auto& x : weekEv[i]) if (x.title == title.c_str()) dup = true;
+        if (dup) continue;
+        ui::Event e;
+        e.title = title.c_str();
+        e.allDay = !timed || sd != ed;
+        if (timed && sd == ed) {
+          e.start = st.substring(11, 16).c_str();
+          if (en.length() > 15) e.end = en.substring(11, 16).c_str();
+        }
+        weekEv[i].push_back(e);
       }
-      weekEv[i].push_back(e);
     }
   }
   for (int i = 0; i < 7; i++)
