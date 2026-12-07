@@ -33,6 +33,7 @@
 #include "quote.h"
 #include "pcview.h"
 #include "lock.h"
+#include "detail.h"
 #include <WiFiUdp.h>
 #include "quotes.h"
 #include "wifi_ui.h"
@@ -95,7 +96,7 @@ uint32_t gmLast = 0;
 bool gmPrevDown = false;
 
 // 설정값 (기기에만 저장)
-struct NSchema { String id, src, title, date, check, status, prio; std::vector<String> dates; };
+struct NSchema { String id, src, title, date, check, status, prio; std::vector<String> dates, texts, tags; };
 NSchema nsSched, nsTodo;
 String cfgNtok, cfgNdb, cfgNtd;      // 노션 토큰, 일정 DB, 할 일 DB
 String cfgCal;                       // 구글 달력 Apps Script 주소
@@ -1305,7 +1306,10 @@ static bool notionSchema(const String& dbUrl, NSchema& ns, String& err) {
     if (type == "title" && !ns.title.length()) ns.title = name;
     else if (type == "date") dl.push_back(name);
     else if (type == "checkbox") { if (!firstCheck.length()) firstCheck = name; if (!doneCheck.length() && has(name, DONE_W)) doneCheck = name; }
+    else if (type == "rich_text") ns.texts.push_back(name);
+    else if (type == "multi_select") ns.tags.push_back(name);
     else if (type == "select" || type == "status") {
+      if (type == "select") ns.tags.push_back(name);
       if (!firstSel.length()) firstSel = name;
       if (!prioSel.length() && has(name, PRIO_W)) prioSel = name;
       if (type == "status" && !ns.status.length()) ns.status = name;
@@ -1316,6 +1320,7 @@ static bool notionSchema(const String& dbUrl, NSchema& ns, String& err) {
   if (ns.dates.size()) ns.date = ns.dates[0];
   ns.check = doneCheck.length() ? doneCheck : firstCheck;
   ns.prio = prioSel;
+  for (size_t k = 0; k < ns.tags.size(); k++) if (ns.tags[k] == prioSel) { ns.tags.erase(ns.tags.begin() + k); break; }  // 우선순위는 따로 보여 줌
   if (!ns.title.length()) { err = "제목 속성이 없어요"; ns.id = ""; return false; }
   return true;
 }
@@ -1330,6 +1335,41 @@ static String ntitle(JsonObject props, const String& name) {
   String t;
   for (JsonObject seg : props[name.c_str()]["title"].as<JsonArray>()) t += (const char*)(seg["plain_text"] | "");
   return t;
+}
+static void nDetailFilter(JsonDocument& filter, const NSchema& ns) {
+  for (const String& n : ns.texts) filter["results"][0]["properties"][n]["rich_text"][0]["plain_text"] = true;
+  for (const String& n : ns.tags) {
+    filter["results"][0]["properties"][n]["select"]["name"] = true;
+    filter["results"][0]["properties"][n]["multi_select"][0]["name"] = true;
+  }
+}
+static void nDetailRead(JsonObject props, const NSchema& ns, std::string& tag, std::string& notes) {
+  String tg;
+  for (const String& n : ns.tags) {
+    JsonObject o = props[n.c_str()];
+    String v = (const char*)(o["select"]["name"] | "");
+    if (!v.length()) for (JsonObject m : o["multi_select"].as<JsonArray>()) { if (v.length()) v += ", "; v += (const char*)(m["name"] | ""); }
+    if (v.length()) { if (tg.length()) tg += ", "; tg += v; }
+  }
+  String nt;
+  for (const String& n : ns.texts) {
+    String v;
+    for (JsonObject seg : props[n.c_str()]["rich_text"].as<JsonArray>()) v += (const char*)(seg["plain_text"] | "");
+    v.trim();
+    if (!v.length()) continue;
+    if (nt.length()) nt += "\n";
+    nt += n + ": " + v;
+    if (nt.length() > 500) break;
+  }
+  tag = tg.c_str();
+  notes = nt.c_str();
+}
+static std::string nDayLabel(int dayOffset) {
+  int d0 = todayDays(), y, m, d;
+  civilFromDays(d0 + dayOffset, y, m, d);
+  char b[40];
+  snprintf(b, sizeof b, "%d월 %d일 %s요일", m, d, weekdayName(weekdayFromDays(d0 + dayOffset)));
+  return b;
 }
 static bool fetchNotionWeek(String& err) {
   if (!notionSchema(cfgNdb, nsSched, err)) return false;
@@ -1368,6 +1408,8 @@ static bool fetchNotionWeek(String& err) {
   JsonDocument filter, doc;
   filter["results"][0]["properties"][nsSched.title]["title"][0]["plain_text"] = true;
   for (const String& dn : nsSched.dates) filter["results"][0]["properties"][dn]["date"] = true;
+  filter["results"][0]["id"] = true;
+  nDetailFilter(filter, nsSched);
   if (nsSched.check.length()) filter["results"][0]["properties"][nsSched.check]["checkbox"] = true;
   if (nsSched.prio.length()) {
     filter["results"][0]["properties"][nsSched.prio]["select"]["name"] = true;
@@ -1386,6 +1428,9 @@ static bool fetchNotionWeek(String& err) {
       JsonObject pp = props[nsSched.prio.c_str()];
       pri = (const char*)(pp["select"]["name"] | (const char*)(pp["status"]["name"] | ""));
     }
+    std::string tagS, notesS;
+    nDetailRead(props, nsSched, tagS, notesS);
+    String pid = (const char*)(pg["id"] | "");
     bool doneFlag = nsSched.check.length() && (props[nsSched.check.c_str()]["checkbox"] | false);
     for (const String& dn : nsSched.dates) {
       JsonObject dt = props[dn.c_str()]["date"];
@@ -1402,6 +1447,10 @@ static bool fetchNotionWeek(String& err) {
         ui::Event e;
         e.title = title.c_str();
         e.pri = pri.c_str();
+        e.id = pid.c_str();
+        e.tag = tagS;
+        e.notes = notesS;
+        e.day = nDayLabel(i);
         e.hasCheck = nsSched.check.length() > 0;
         e.done = doneFlag;
         e.allDay = !timed || sd != ed;
@@ -1454,6 +1503,7 @@ static bool fetchNotionTodo(String& err) {
   filter["results"][0]["properties"][nsTodo.title]["title"][0]["plain_text"] = true;
   if (nsTodo.date.length()) filter["results"][0]["properties"][nsTodo.date]["date"] = true;
   if (nsTodo.status.length()) filter["results"][0]["properties"][nsTodo.status]["status"]["name"] = true;
+  nDetailFilter(filter, nsTodo);
   if (nsTodo.prio.length()) {
     filter["results"][0]["properties"][nsTodo.prio]["select"]["name"] = true;
     filter["results"][0]["properties"][nsTodo.prio]["status"]["name"] = true;
@@ -1475,18 +1525,20 @@ static bool fetchNotionTodo(String& err) {
       it.pri = (const char*)(pp["select"]["name"] | (const char*)(pp["status"]["name"] | ""));
     }
     it.id = (const char*)(pg["id"] | "");
+    nDetailRead(props, nsTodo, it.tag, it.notes);
     it.canDone = nsTodo.check.length() > 0;
     if (nsTodo.date.length()) {
       String st = props[nsTodo.date.c_str()]["date"]["start"] | "";
+      if (st.length() >= 10) it.dueLong = (String(st.substring(5, 7).toInt()) + "월 " + String(st.substring(8, 10).toInt()) + "일").c_str();
       if (st.length() >= 10) it.due = (st.substring(5, 7).toInt() ? String(st.substring(5, 7).toInt()) + "/" + String(st.substring(8, 10).toInt()) : String("")).c_str();
     }
     ntTmp.push_back(it);
   }
   return true;
 }
-static bool notionTodoDone(const std::string& id, String& err) {
+static bool notionSetDone(const String& chk, const std::string& id, bool val, String& err) {
   JsonDocument fb, none;
-  fb["properties"][nsTodo.check]["checkbox"] = true;
+  fb["properties"][chk]["checkbox"] = val;
   String body;
   serializeJson(fb, body);
   String path = String("/v1/pages/") + id.c_str();
@@ -1521,10 +1573,54 @@ static void schedNextMode() {
   schedMode = m[(k + 1) % n];
   schedTomorrow = schedMode == 1;
 }
+static int schedDay = 0, schedBack = 0, dtDay = 0;
+static bool dtGoogle = false;
+static ui::Detail dtCur;
+static std::string evWhen(const ui::Event& e) {
+  std::string w = e.day;
+  if (e.allDay) return w.empty() ? "종일" : w + " · 종일";
+  std::string t = e.start;
+  if (!e.end.empty()) t += "~" + e.end;
+  return w.empty() ? t : w + " · " + t;
+}
+static ui::Detail detailOfEvent(const ui::Event& e) {
+  ui::Detail d;
+  d.title = e.title;
+  d.when = evWhen(e);
+  d.pri = e.pri;
+  d.tag = e.tag;
+  d.notes = e.notes;
+  d.id = e.id;
+  d.hasCheck = e.hasCheck;
+  d.done = e.done;
+  return d;
+}
+static ui::Detail detailOfTodo(const ui::TodoItem& t) {
+  ui::Detail d;
+  d.title = t.title;
+  d.when = t.dueLong;
+  d.pri = t.pri;
+  d.tag = t.tag;
+  d.notes = t.notes;
+  d.id = t.id;
+  d.hasCheck = t.canDone;
+  d.todo = true;
+  return d;
+}
 static void drawSched(const std::string& msg) {
   struct tm t;
   int nowMin = localNow(t) ? t.tm_hour * 60 + t.tm_min : -1;
   const char* nx = schedNextLabel();
+  if (schedMode == 5) {
+    ui::renderDetail(*frame, nowWday(), dtCur, msg);
+    presentAll();
+    return;
+  }
+  if (schedMode == 4) {
+    ui::renderSchedule(*frame, nowWday(), false, nDayLabel(schedDay), weekEv[schedDay], msg, -1, "주간으로", "하루 일정");
+    presentAll();
+    return;
+  }
   if (schedMode == 2) {
     std::string lab[7];
     int d0 = todayDays();
@@ -1611,6 +1707,79 @@ static void loadSched() {
     drawSched(std::string("일정을 불러오지 못했어요\n") + err.c_str());
   }
   lastInteract = millis();
+}
+
+static bool dtMsgShown = false;
+static void schedCloseDetail() { schedMode = schedBack; dtMsgShown = false; loadSched(); }
+static void schedOpenDetail(const ui::Detail& d) {
+  schedBack = schedMode;
+  dtCur = d;
+  schedMode = 5;
+  dtMsgShown = false;
+  drawSched("");
+}
+static void schedToggle() {  // 노션 체크박스에 반영
+  bool todo = dtCur.todo;
+  const String& chk = todo ? nsTodo.check : nsSched.check;
+  bool nv = todo ? true : !dtCur.done;
+  drawSched("노션에 반영하는 중…");
+  String err;
+  if (!notionSetDone(chk, dtCur.id, nv, err)) { dtMsgShown = true; drawSched(std::string("반영하지 못했어요\n") + err.c_str()); return; }
+  if (todo) {
+    for (size_t r = 0; r < todoItems.size(); r++) if (todoItems[r].id == dtCur.id) { todoItems.erase(todoItems.begin() + r); break; }
+    schedCloseDetail();
+    return;
+  }
+  for (int k = 0; k < 7; k++) for (auto& e : weekEv[k]) if (e.id == dtCur.id) e.done = nv;
+  dtCur.done = nv;
+  drawSched("");
+}
+static void schedTap(int tx, int ty) {
+  if (schedMode == 5) {
+    bool two = dtCur.hasCheck && !dtCur.id.empty();
+    if (dtMsgShown) { dtMsgShown = false; drawSched(""); return; }
+    if (ui::hit(ui::dtBtn(1, two), tx, ty)) schedCloseDetail();
+    else if (two && ui::hit(ui::dtBtn(0, true), tx, ty)) schedToggle();
+    return;
+  }
+  if (ui::hit(ui::SC_TOGGLE, tx, ty)) {
+    if (schedMode == 4) schedMode = 2; else schedNextMode();
+    loadSched();
+    return;
+  }
+  if (schedMode == 3) {
+    for (int r = 0; r < (int)todoItems.size() && r < ui::SC_ROWS; r++) {
+      if (!ui::hit(ui::scRowRect(r), tx, ty)) continue;
+      if (tx < 16 + 72 && todoItems[r].canDone) {  // 체크 칸: 바로 완료 처리
+        dtCur = detailOfTodo(todoItems[r]);
+        drawSched("노션에 반영하는 중…");
+        String err;
+        if (notionSetDone(nsTodo.check, todoItems[r].id, true, err)) { todoItems.erase(todoItems.begin() + r); drawSched(""); }
+        else drawSched(std::string("반영하지 못했어요\n") + err.c_str());
+      } else {
+        schedOpenDetail(detailOfTodo(todoItems[r]));
+      }
+      return;
+    }
+    return;
+  }
+  if (schedMode == 2) {
+    for (int i = 0; i < 7; i++)
+      if (ui::hit(ui::scRowRect(i), tx, ty) && !weekEv[i].empty()) { schedDay = i; schedMode = 4; drawSched(""); return; }
+    return;
+  }
+  // 오늘·내일·하루 목록: 눌린 일정 자세히
+  bool viaN = schedViaNotion();
+  int di = schedMode == 4 ? schedDay : (schedTomorrow ? 1 : 0);
+  const std::vector<ui::Event>& lst = (schedMode == 4 || viaN) ? weekEv[di] : schedEv[di];
+  int n = (int)lst.size(), rows = n > 7 ? 6 : n;
+  for (int k = 0; k < rows; k++)
+    if (ui::hit(ui::scEvRect(n, k), tx, ty)) {
+      ui::Detail d = detailOfEvent(lst[k]);
+      if (!viaN && schedMode != 4 && d.when.empty()) d.when = lst[k].allDay ? "종일" : lst[k].start;
+      schedOpenDetail(d);
+      return;
+    }
 }
 
 // ---------------- 발표 뽑기 ----------------
@@ -2448,21 +2617,9 @@ static void appLoop() {
       break;
     case APP_SCHED: {
       njPoll();
-      const ui::Btn b = ui::SC_TOGGLE;
       if (home) openApp(APP_HOME);
-      else if (tap && ui::hit(b, tx, ty)) { schedNextMode(); loadSched(); }
-      else if (tap && schedMode == 3) {
-        for (int r = 0; r < (int)todoItems.size() && r < ui::SC_ROWS; r++) {
-          if (!ui::hit(ui::scRowRect(r), tx, ty)) continue;
-          if (!todoItems[r].canDone) break;
-          String err;
-          drawSched("완료 처리 중…");
-          if (notionTodoDone(todoItems[r].id, err)) todoItems.erase(todoItems.begin() + r);
-          drawSched(err.length() ? std::string("완료 처리 실패\n") + err.c_str() : "");
-          break;
-        }
-      }
-      else if (idle > 90000UL) goStart();
+      else if (tap) schedTap(tx, ty);
+      else if (idle > 90000UL && schedMode != 5) goStart();
       break;
     }
     case APP_PICK: {

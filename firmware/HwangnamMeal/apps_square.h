@@ -8,7 +8,7 @@ struct Btn { int x, y, w, h; };
 inline bool hit(const Btn& b, int x, int y) { return x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h; }
 
 struct Link { std::string name, url; };
-struct Event { std::string start, end, title, pri; bool allDay = false, hasCheck = false, done = false; };
+struct Event { std::string start, end, title, pri, id, tag, notes, day; bool allDay = false, hasCheck = false, done = false; };
 
 // ============================================================ 공통 부품
 inline void button(Spr& s, const Btn& b, const std::string& label, const uint8_t* font, uint32_t fill, int alpha,
@@ -230,6 +230,12 @@ inline void drawTimerDynamic(Spr& s, int wday, uint32_t remainMs, uint32_t total
 
 // ============================================================ 오늘 일정
 static constexpr Btn SC_TOGGLE = {150, 424, 180, 46};
+// 일정 목록(오늘·내일·하루) 행의 터치 영역: n=전체 개수, i=번째
+inline Btn scEvRect(int n, int i) {
+  const int rowH = 46, maxRows = 7, cy = 78, ch = 334;
+  int rows = n > maxRows ? maxRows : n;
+  return {16, cy + (ch - rowH * rows) / 2 + i * rowH, W - 32, rowH};
+}
 inline void checkBox(Spr& s, int x, int cy, bool on) {
   s.drawRoundRect(x, cy - 10, 20, 20, 5, (uint32_t)0xFFFFFFu);
   if (on) {
@@ -240,10 +246,10 @@ inline void checkBox(Spr& s, int x, int cy, bool on) {
   }
 }
 inline void renderSchedule(Spr& s, int wday, bool tomorrow, const std::string& date, const std::vector<Event>& ev,
-                           const std::string& message, int nowMin, const char* btn = nullptr) {
+                           const std::string& message, int nowMin, const char* btn = nullptr, const char* title = nullptr) {
   const Theme& th = themeFor(wday);
   drawBackground(s, th, 1357u);
-  appHeader(s, th, tomorrow ? "내일 일정" : "오늘 일정", date);
+  appHeader(s, th, title ? title : (tomorrow ? "내일 일정" : "오늘 일정"), date);
   const int cx = 16, cy = 78, cw = 448, ch = 334;
   glassCard(s, cx, cy, cw, ch, 24);
   if (!message.empty()) {
@@ -295,7 +301,7 @@ inline void renderSchedule(Spr& s, int wday, bool tomorrow, const std::string& d
 
 
 // ---- 주간 일정(7일) / 할 일 목록 ----
-struct TodoItem { std::string title, due, id, pri; bool canDone = false; };
+struct TodoItem { std::string title, due, id, pri, tag, notes, dueLong; bool canDone = false; };
 static constexpr int SC_ROWS = 7, SC_ROW_H = 46, SC_TOP = 78 + (334 - 7 * 46) / 2;
 inline Btn scRowRect(int i) { return {16, SC_TOP + i * SC_ROW_H, W - 32, SC_ROW_H}; }
 // days: 7개 날짜(오늘부터). label[i] 예) "오늘", "내일", "수 12/9"

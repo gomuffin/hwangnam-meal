@@ -10,6 +10,7 @@
 #include "../../firmware/HwangnamMeal/photoframe.h"
 #include "../../firmware/HwangnamMeal/weather.h"
 #include "../../firmware/HwangnamMeal/buddy.h"
+#include "../../firmware/HwangnamMeal/detail.h"
 #include "../../firmware/HwangnamMeal/wifi_ui.h"
 #include "../../firmware/HwangnamMeal/quote.h"
 #include "../../firmware/HwangnamMeal/quotes.h"
@@ -186,6 +187,9 @@ int main(int argc, char** argv) {
     const char* T[] = {"학부모 상담 자료 준비하기", "과학실 현미경 점검", "생활기록부 입력", "STEAM 부품 주문", "교무회의 안건 제출"};
     for (int i = 0; i < 5; i++) { ui::TodoItem t; t.title = T[i]; t.due = i % 2 ? "12/9" : ""; t.pri = i % 2 ? "2순위" : "1순위"; td.push_back(t); }
     ui::renderTodo(s, 1, td, "", "오늘 보기"); dump(s, out + "/todo.rgb");
+    ui::Detail dd; dd.title = "230만원 어떻게 쓰지? 과학실 현미경과 실험 도구 구매 계획"; dd.when = "12월 7일 월요일 · 13:10~14:00"; dd.pri = "1순위"; dd.tag = "학교업무, 회의"; dd.hasCheck = true; dd.id = "x";
+    dd.notes = "상세내용: 12월 중순까지 정산서 제출\n비고: 담당자 확인 후 예산 사용 계획서를 함께 올려야 하며 영수증을 반드시 첨부할 것";
+    ui::renderDetail(s, 1, dd, ""); dump(s, out + "/detail.rgb");
   }
   ui::renderPicker(s, 1, 17, 25, true);
   ui::drawPickResult(s, 1, 14, "", true, false); dump(s, out + "/picker.rgb");
