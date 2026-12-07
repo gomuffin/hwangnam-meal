@@ -73,22 +73,19 @@ jobs:
           BOOT_APP0=$(find ~/.arduino15/packages/esp32/hardware/esp32 -name boot_app0.bin | head -1)
           mkdir -p _site
           cp -r site/* _site/
+          # 합친 파일은 NVS(와이파이·설정 저장 영역) 자리를 0xFF로 덮어 지우므로, 조각으로 나눠 올림
           for B in 7 4; do
-            python -m esptool --chip esp32s3 merge_bin -o _site/hwangnam-meal-${B}inch.bin \
-              --flash_mode keep --flash_freq keep --flash_size 16MB \
-              0x0 build${B}/HwangnamMeal.ino.bootloader.bin \
-              0x8000 build${B}/HwangnamMeal.ino.partitions.bin \
-              0xe000 "$BOOT_APP0" \
-              0x10000 build${B}/HwangnamMeal.ino.bin
-            printf '{\n  "name": "황남초 급식 디스플레이 (%s인치)",\n  "version": "%s",\n  "home_assistant_domain": "",\n  "new_install_prompt_erase": true,\n  "new_install_improv_wait_time": 20,\n  "builds": [ { "chipFamily": "ESP32-S3", "parts": [ { "path": "hwangnam-meal-%sinch.bin", "offset": 0 } ] } ]\n}\n' "$B" "$VERSION" "$B" > _site/manifest-${B}inch.json
+            cp build${B}/HwangnamMeal.ino.bootloader.bin _site/hm${B}-boot.bin
+            cp build${B}/HwangnamMeal.ino.partitions.bin _site/hm${B}-part.bin
+            cp "$BOOT_APP0" _site/hm${B}-otadata.bin
+            cp build${B}/HwangnamMeal.ino.bin _site/hm${B}-app.bin
+            printf '{\n  "name": "황남초 급식 디스플레이 (%s인치)",\n  "version": "%s",\n  "home_assistant_domain": "",\n  "new_install_prompt_erase": false,\n  "new_install_improv_wait_time": 20,\n  "builds": [ { "chipFamily": "ESP32-S3", "parts": [ { "path": "hm%s-boot.bin", "offset": 0 }, { "path": "hm%s-part.bin", "offset": 32768 }, { "path": "hm%s-otadata.bin", "offset": 57344 }, { "path": "hm%s-app.bin", "offset": 65536 } ] } ]\n}\n' "$B" "$VERSION" "$B" "$B" "$B" "$B" > _site/manifest-${B}inch.json
           done
-          python -m esptool --chip esp32c3 merge_bin -o _site/hwangnam-remote.bin \
-            --flash_mode keep --flash_freq keep --flash_size 4MB \
-            0x0 buildrc/HwangnamRemote.ino.bootloader.bin \
-            0x8000 buildrc/HwangnamRemote.ino.partitions.bin \
-            0xe000 "$BOOT_APP0" \
-            0x10000 buildrc/HwangnamRemote.ino.bin
-          printf '{\n  "name": "황남초 무선 리모컨 (ESP32-C3)",\n  "version": "%s",\n  "new_install_prompt_erase": false,\n  "builds": [ { "chipFamily": "ESP32-C3", "parts": [ { "path": "hwangnam-remote.bin", "offset": 0 } ] } ]\n}\n' "$VERSION" > _site/manifest-remote.json
+          cp buildrc/HwangnamRemote.ino.bootloader.bin _site/hmrc-boot.bin
+          cp buildrc/HwangnamRemote.ino.partitions.bin _site/hmrc-part.bin
+          cp "$BOOT_APP0" _site/hmrc-otadata.bin
+          cp buildrc/HwangnamRemote.ino.bin _site/hmrc-app.bin
+          printf '{\n  "name": "황남초 무선 리모컨 (ESP32-C3)",\n  "version": "%s",\n  "new_install_prompt_erase": false,\n  "builds": [ { "chipFamily": "ESP32-C3", "parts": [ { "path": "hmrc-boot.bin", "offset": 0 }, { "path": "hmrc-part.bin", "offset": 32768 }, { "path": "hmrc-otadata.bin", "offset": 57344 }, { "path": "hmrc-app.bin", "offset": 65536 } ] } ]\n}\n' "$VERSION" > _site/manifest-remote.json
           cp _site/manifest-7inch.json _site/manifest.json
           cat _site/manifest-4inch.json
           ls -la _site
