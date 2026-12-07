@@ -153,6 +153,9 @@ static void drawNews(const std::string& msg);
 static void sendOpenUrl(const std::string& url);
 static void goMeal();
 static void goStart();
+static bool hasResume = false;
+static int resumeApp = 0;
+static void resumeNow();
 static void leaveApps();
 
 enum AppState { ST_BOOT, ST_NEED_WIFI, ST_CONNECTING, ST_LOADING, ST_SHOW, ST_ERROR };
@@ -518,7 +521,7 @@ static void handleTouch() {
     delay(8);
   }
   if (!dragging) {
-    if (millis() - t0 < 700) openApp(APP_HOME);  // 톡 누르면 메뉴
+    if (millis() - t0 < 700) { if (hasResume) resumeNow(); else openApp(APP_HOME); }  // 톡 누르면 (화면보호기 전 메뉴가 있으면 그곳으로) 메뉴
     return;
   }
   int nb = dx < 0 ? curPage + 1 : curPage - 1;
@@ -2641,7 +2644,9 @@ static void leaveApps() {
   if (serverOn) { server.stop(); serverOn = false; }
   app = APP_MEAL;
 }
+static bool isSaver(App x);
 static void openApp(App a) {
+  if (!isSaver(a) && a != APP_LOCK) hasResume = false;
   if (app == APP_FRAME && a != APP_FRAME) frLeave();
   if (app == APP_PCVIEW && a != APP_PCVIEW) pcClose();
   if (a != APP_SETTINGS && serverOn) { server.stop(); serverOn = false; }
@@ -2693,22 +2698,37 @@ static void goMeal() {
   }
 }
 // 첫 화면(설정에서 고름)으로 돌아감. 가만히 있다가 돌아갈 때는 "입력 없음" 시간을 이어 가서 버디가 제때 나오게 함
+static App startTarget() {
+  switch (cfgStart) {
+    case 2: return APP_CLOCK;
+    case 3: return APP_WEATHER;
+    case 4: return APP_FRAME;
+    case 5: return APP_BUDDY;
+    case 6: return APP_QUOTE;
+    default: return APP_MEAL;
+  }
+}
+static bool isSaver(App x) { return x == startTarget() || x == APP_BUDDY || x == APP_LOCK || x == APP_FRAME; }
+// 화면보호기 전에 쓰던 메뉴를 기억해 두었다가, 화면을 다시 누르면 그 메뉴로 돌아감
+static bool resumable(App x) {
+  return !isSaver(x) && x != APP_MEAL && x != APP_SETTINGS && x != APP_PCVIEW && x != APP_GAME && x != APP_QR && x != APP_ARTICLE;
+}
+static void resumeNow() {
+  App r = (App)resumeApp;
+  hasResume = false;
+  lastInteract = millis();
+  openApp(r);
+}
 static void goStart() {
   uint32_t li = lastInteract;
-  App target = APP_MEAL;
-  switch (cfgStart) {
-    case 1: target = APP_HOME; break;
-    case 2: target = APP_CLOCK; break;
-    case 3: target = APP_WEATHER; break;
-    case 4: target = APP_FRAME; break;
-    case 5: target = APP_BUDDY; break;
-    case 6: target = APP_QUOTE; break;
-    default: break;
-  }
-  if (target == APP_MEAL) { goMeal(); return; }
+  App from = app;
+  bool keep = resumable(from);
+  App target = startTarget();
+  if (target == APP_MEAL) { goMeal(); if (keep) { resumeApp = from; hasResume = true; } return; }
   if (app == target) return;
   openApp(target);
   lastInteract = li;
+  if (keep) { resumeApp = from; hasResume = true; }
 }
 static bool buddyAllowedHere() {
   if (app == APP_BUDDY || app == APP_FRAME || app == APP_SETTINGS || app == APP_GAME || app == APP_PCVIEW || app == APP_LOCK) return false;
@@ -2718,9 +2738,15 @@ static bool buddyAllowedHere() {
 }
 static void appLoop() {
   if (app == APP_GAME) { gameTick(); return; }
-  if (buddyAllowedHere() && buddyDue()) { openApp(APP_BUDDY); return; }  // 어느 메뉴에서든 입력이 없으면 버디
+  if (buddyAllowedHere() && buddyDue()) {  // 어느 메뉴에서든 입력이 없으면 버디
+    App from = app;
+    openApp(APP_BUDDY);
+    if (resumable(from)) { resumeApp = from; hasResume = true; }
+    return;
+  }
   int tx = 0, ty = 0;
   bool tap = waitTap(tx, ty);
+  if (tap && hasResume && app != APP_BUDDY && app != APP_LOCK && isSaver(app)) { resumeNow(); return; }  // 화면보호기를 누르면 보호기 전 메뉴로
   const ui::Btn hb = ui::HOME_BTN;
   bool home = tap && ui::hit(hb, tx, ty);
   uint32_t idle = millis() - lastInteract;
@@ -2874,7 +2900,7 @@ static void appLoop() {
       if (tap) {
         lastInteract = millis();
         if (cfgLock.length() && !tapFromRemote) { openApp(APP_LOCK); break; }  // 리모컨은 잠금 없이 통과
-        if (cfgStart == 5) goMeal(); else goStart();
+        if (hasResume) resumeNow(); else if (cfgStart == 5) goMeal(); else goStart();
         break;
       }
       buddyTick();
@@ -2888,7 +2914,7 @@ static void appLoop() {
           else if (lkIn.length() < 4) lkIn += (char)('0' + (i == 10 ? 0 : i + 1));
           lkMsg.clear();
           if (lkIn.length() == 4) {
-            if (lkIn == cfgLock) { lastInteract = millis(); if (cfgStart == 5) goMeal(); else goStart(); return; }
+            if (lkIn == cfgLock) { lastInteract = millis(); if (hasResume) resumeNow(); else if (cfgStart == 5) goMeal(); else goStart(); return; }
             lkIn = "";
             lkMsg = "번호가 달라요";
           }
