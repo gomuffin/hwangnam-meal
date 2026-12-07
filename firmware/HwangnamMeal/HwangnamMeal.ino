@@ -1723,6 +1723,10 @@ static std::string weekEmptyMsg() {
 }
 static void loadSched();
 // 받기가 끝났으면 결과를 반영 (appLoop에서 계속 불러 줌)
+static std::vector<String> dtUrls;
+static bool dtMsgShown = false;
+static bool dtListPending = false;
+static int dtPhotoIdx = 0;
 static bool decodeNotionImage(String& err) {
   const uint8_t* b = imgBuf;
   size_t n = imgLen;
@@ -1760,10 +1764,6 @@ static void showPhoto() {
   schedMode = 6;
   frShow(32);
 }
-static std::vector<String> dtUrls;
-static bool dtMsgShown = false;
-static bool dtListPending = false;
-static int dtPhotoIdx = 0;
 static void njPoll() {
   if (njState == 0 && dtListPending && schedMode == 5) { dtListPending = false; njStart(4); }
   if (njState < 2) return;
