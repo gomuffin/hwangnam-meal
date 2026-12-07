@@ -95,7 +95,7 @@ uint32_t gmLast = 0;
 bool gmPrevDown = false;
 
 // 설정값 (기기에만 저장)
-struct NSchema { String id, src, title, date, check, status; std::vector<String> dates; };
+struct NSchema { String id, src, title, date, check, status, prio; std::vector<String> dates; };
 NSchema nsSched, nsTodo;
 String cfgNtok, cfgNdb, cfgNtd;      // 노션 토큰, 일정 DB, 할 일 DB
 String cfgCal;                       // 구글 달력 Apps Script 주소
@@ -1287,14 +1287,29 @@ static bool notionSchema(const String& dbUrl, NSchema& ns, String& err) {
   ns = NSchema();
   ns.src = id;
   ns.id = dbId;
+  auto has = [](const String& n, const char* const* w) { for (; *w; w++) if (n.indexOf(*w) >= 0) return true; return false; };
+  static const char* const DATE_W[] = {"날짜", "일정", "Date", "date", "시작", nullptr};
+  static const char* const DONE_W[] = {"완료", "Done", "done", "체크", "끝", nullptr};
+  static const char* const PRIO_W[] = {"우선", "Priority", "priority", "중요", nullptr};
+  std::vector<String> dl;
+  String firstCheck, doneCheck, firstSel, prioSel;
   for (JsonPair kv : doc["properties"].as<JsonObject>()) {
     String type = kv.value()["type"] | "";
     String name = kv.key().c_str();
     if (type == "title" && !ns.title.length()) ns.title = name;
-    else if (type == "date") { if (!ns.date.length()) ns.date = name; ns.dates.push_back(name); }
-    else if (type == "checkbox" && !ns.check.length()) ns.check = name;
-    else if (type == "status" && !ns.status.length()) ns.status = name;
+    else if (type == "date") dl.push_back(name);
+    else if (type == "checkbox") { if (!firstCheck.length()) firstCheck = name; if (!doneCheck.length() && has(name, DONE_W)) doneCheck = name; }
+    else if (type == "select" || type == "status") {
+      if (!firstSel.length()) firstSel = name;
+      if (!prioSel.length() && has(name, PRIO_W)) prioSel = name;
+      if (type == "status" && !ns.status.length()) ns.status = name;
+    }
   }
+  for (const String& n : dl) if (has(n, DATE_W)) ns.dates.push_back(n);  // '날짜'처럼 일정을 뜻하는 이름을 먼저
+  for (const String& n : dl) if (!has(n, DATE_W)) ns.dates.push_back(n);
+  if (ns.dates.size()) ns.date = ns.dates[0];
+  ns.check = doneCheck.length() ? doneCheck : firstCheck;
+  ns.prio = prioSel;
   if (!ns.title.length()) { err = "제목 속성이 없어요"; ns.id = ""; return false; }
   return true;
 }
@@ -1347,6 +1362,11 @@ static bool fetchNotionWeek(String& err) {
   JsonDocument filter, doc;
   filter["results"][0]["properties"][nsSched.title]["title"][0]["plain_text"] = true;
   for (const String& dn : nsSched.dates) filter["results"][0]["properties"][dn]["date"] = true;
+  if (nsSched.check.length()) filter["results"][0]["properties"][nsSched.check]["checkbox"] = true;
+  if (nsSched.prio.length()) {
+    filter["results"][0]["properties"][nsSched.prio]["select"]["name"] = true;
+    filter["results"][0]["properties"][nsSched.prio]["status"]["name"] = true;
+  }
   if (!notionCall("POST", "/v1/databases/" + nsSched.id + "/query", body, doc, &filter, err)) return false;
   for (int i = 0; i < 7; i++) weekEv[i].clear();
   String day[7];
@@ -1355,6 +1375,12 @@ static bool fetchNotionWeek(String& err) {
     JsonObject props = pg["properties"];
     String title = ntitle(props, nsSched.title);
     if (title.length() == 0) continue;
+    String pri;
+    if (nsSched.prio.length()) {
+      JsonObject pp = props[nsSched.prio.c_str()];
+      pri = (const char*)(pp["select"]["name"] | (const char*)(pp["status"]["name"] | ""));
+    }
+    bool doneFlag = nsSched.check.length() && (props[nsSched.check.c_str()]["checkbox"] | false);
     for (const String& dn : nsSched.dates) {
       JsonObject dt = props[dn.c_str()]["date"];
       if (dt.isNull()) continue;
@@ -1369,6 +1395,9 @@ static bool fetchNotionWeek(String& err) {
         if (dup) continue;
         ui::Event e;
         e.title = title.c_str();
+        e.pri = pri.c_str();
+        e.hasCheck = nsSched.check.length() > 0;
+        e.done = doneFlag;
         e.allDay = !timed || sd != ed;
         if (timed && sd == ed) {
           e.start = st.substring(11, 16).c_str();
@@ -1419,6 +1448,10 @@ static bool fetchNotionTodo(String& err) {
   filter["results"][0]["properties"][nsTodo.title]["title"][0]["plain_text"] = true;
   if (nsTodo.date.length()) filter["results"][0]["properties"][nsTodo.date]["date"] = true;
   if (nsTodo.status.length()) filter["results"][0]["properties"][nsTodo.status]["status"]["name"] = true;
+  if (nsTodo.prio.length()) {
+    filter["results"][0]["properties"][nsTodo.prio]["select"]["name"] = true;
+    filter["results"][0]["properties"][nsTodo.prio]["status"]["name"] = true;
+  }
   if (!notionCall("POST", "/v1/databases/" + nsTodo.id + "/query", body, doc, &filter, err)) return false;
   todoItems.clear();
   for (JsonObject pg : doc["results"].as<JsonArray>()) {
@@ -1431,6 +1464,10 @@ static bool fetchNotionTodo(String& err) {
       if (sn == "완료" || sn == "Done" || sn == "done" || sn == "완료됨" || sn == "끝") continue;
     }
     it.title = title.c_str();
+    if (nsTodo.prio.length()) {
+      JsonObject pp = props[nsTodo.prio.c_str()];
+      it.pri = (const char*)(pp["select"]["name"] | (const char*)(pp["status"]["name"] | ""));
+    }
     it.id = (const char*)(pg["id"] | "");
     it.canDone = nsTodo.check.length() > 0;
     if (nsTodo.date.length()) {

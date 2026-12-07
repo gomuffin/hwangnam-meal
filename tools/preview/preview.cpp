@@ -180,10 +180,11 @@ int main(int argc, char** argv) {
     std::string lab[7] = {"오늘", "내일", "수 12/9", "목 12/10", "금 12/11", "토 12/12", "일 12/13"};
     std::vector<ui::Event> wk[7];
     wk[0] = ev; wk[1].push_back(ev[1]); wk[3].push_back(ev[3]); wk[3].push_back(ev[4]); wk[5].push_back(ev[0]);
+    for (int i = 0; i < 7; i++) for (auto& x : wk[i]) { x.pri = "1순위"; x.hasCheck = true; x.done = (i % 2 == 1); }
     ui::renderWeek(s, 1, lab, wk, "", "할 일 보기"); dump(s, out + "/week.rgb");
     std::vector<ui::TodoItem> td;
     const char* T[] = {"학부모 상담 자료 준비하기", "과학실 현미경 점검", "생활기록부 입력", "STEAM 부품 주문", "교무회의 안건 제출"};
-    for (int i = 0; i < 5; i++) { ui::TodoItem t; t.title = T[i]; t.due = i % 2 ? "12/9" : ""; td.push_back(t); }
+    for (int i = 0; i < 5; i++) { ui::TodoItem t; t.title = T[i]; t.due = i % 2 ? "12/9" : ""; t.pri = i % 2 ? "2순위" : "1순위"; td.push_back(t); }
     ui::renderTodo(s, 1, td, "", "오늘 보기"); dump(s, out + "/todo.rgb");
   }
   ui::renderPicker(s, 1, 17, 25, true);

@@ -8,7 +8,7 @@ struct Btn { int x, y, w, h; };
 inline bool hit(const Btn& b, int x, int y) { return x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h; }
 
 struct Link { std::string name, url; };
-struct Event { std::string start, end, title; bool allDay = false; };
+struct Event { std::string start, end, title, pri; bool allDay = false, hasCheck = false, done = false; };
 
 // ============================================================ 공통 부품
 inline void button(Spr& s, const Btn& b, const std::string& label, const uint8_t* font, uint32_t fill, int alpha,
@@ -230,6 +230,15 @@ inline void drawTimerDynamic(Spr& s, int wday, uint32_t remainMs, uint32_t total
 
 // ============================================================ 오늘 일정
 static constexpr Btn SC_TOGGLE = {310, 424, 180, 46};
+inline void checkBox(Spr& s, int x, int cy, bool on) {
+  s.drawRoundRect(x, cy - 10, 20, 20, 5, (uint32_t)0xFFFFFFu);
+  if (on) {
+    s.drawLine(x + 4, cy, x + 8, cy + 5, (uint32_t)0x7CF2C8u);
+    s.drawLine(x + 4, cy + 1, x + 8, cy + 6, (uint32_t)0x7CF2C8u);
+    s.drawLine(x + 8, cy + 5, x + 16, cy - 5, (uint32_t)0x7CF2C8u);
+    s.drawLine(x + 8, cy + 6, x + 16, cy - 4, (uint32_t)0x7CF2C8u);
+  }
+}
 inline void renderSchedule(Spr& s, int wday, bool tomorrow, const std::string& date, const std::vector<Event>& ev,
                            const std::string& message, int nowMin, const char* btn = nullptr) {
   const Theme& th = themeFor(wday);
@@ -265,8 +274,15 @@ inline void renderSchedule(Spr& s, int wday, bool tomorrow, const std::string& d
       uint32_t hcol = past ? mix(th.accent2, th.bottom, 0.5f) : th.accent2;
       text(s, FONT_LABEL, e.allDay ? std::string("종일") : e.start, cx + 28, my + 1, hcol, TD::middle_left);
       std::string t = e.title;
-      float sc = fitText(s, FONT_MENU, t, cw - 132, 0.8f);
-      text(s, FONT_MENU, t, cx + 104, my + 1, tcol, TD::middle_left, sc);
+      int tx0 = cx + 104, tw = cw - 132;
+      if (e.hasCheck) {
+        checkBox(s, tx0, my, e.done);
+        tx0 += 28; tw -= 28;
+        if (e.done) tcol = mix(WHITE, th.bottom, 0.5f);
+      }
+      if (!e.pri.empty()) { tw -= 64; text(s, FONT_SMALL, e.pri, cx + cw - 20, my + 1, th.accent2, TD::middle_right); }
+      float sc = fitText(s, FONT_MENU, t, tw, 0.8f);
+      text(s, FONT_MENU, t, tx0, my + 1, tcol, TD::middle_left, sc);
     }
     if (n > show) {
       char b[48];
@@ -279,7 +295,7 @@ inline void renderSchedule(Spr& s, int wday, bool tomorrow, const std::string& d
 
 
 // ---- 주간 일정(7일) / 할 일 목록 ----
-struct TodoItem { std::string title, due, id; bool canDone = false; };
+struct TodoItem { std::string title, due, id, pri; bool canDone = false; };
 static constexpr int SC_ROWS = 7, SC_ROW_H = 46, SC_TOP = 78 + (334 - 7 * 46) / 2;
 inline Btn scRowRect(int i) { return {16, SC_TOP + i * SC_ROW_H, W - 32, SC_ROW_H}; }
 // days: 7개 날짜(오늘부터). label[i] 예) "오늘", "내일", "수 12/9"
@@ -307,10 +323,13 @@ inline void renderWeek(Spr& s, int wday, const std::string* label, const std::ve
         continue;
       }
       t = (e[0].allDay ? std::string() : e[0].start + " ") + e[0].title;
-      std::string more = e.size() > 1 ? "  +" + std::to_string(e.size() - 1) : std::string();
-      float sc = fitText(s, FONT_BODY, t, cw - 128 - 24 - (more.empty() ? 0 : 52), 0.8f);
-      text(s, FONT_BODY, t, cx + 128, my + 1, WHITE, TD::middle_left, sc);
-      if (!more.empty()) text(s, FONT_SMALL, more, cx + cw - 20, my + 1, th.accent2, TD::middle_right);
+      if (e.size() > 1) t += "  +" + std::to_string(e.size() - 1);
+      int tx0 = cx + 128, tw = cw - 128 - 24;
+      uint32_t tc = WHITE;
+      if (e[0].hasCheck) { checkBox(s, tx0, my, e[0].done); tx0 += 28; tw -= 28; if (e[0].done) tc = mix(WHITE, th.bottom, 0.5f); }
+      if (!e[0].pri.empty()) { tw -= 64; text(s, FONT_SMALL, e[0].pri, cx + cw - 20, my + 1, th.accent2, TD::middle_right); }
+      float sc = fitText(s, FONT_BODY, t, tw, 0.8f);
+      text(s, FONT_BODY, t, tx0, my + 1, tc, TD::middle_left, sc);
     }
   }
   button(s, SC_TOGGLE, btn, FONT_LABEL, WHITE, 40, WHITE);
@@ -335,10 +354,12 @@ inline void renderTodo(Spr& s, int wday, const std::vector<TodoItem>& it, const 
       if (i > 0) blendRoundRect(s, cx + 20, r.y, cw - 40, 1, 0, WHITE, 26, 26);
       s.drawRoundRect(cx + 24, my - 11, 22, 22, 6, (uint32_t)0xFFFFFFu);
       std::string t = it[i].title;
-      int avail = cw - 70 - 24 - (it[i].due.empty() ? 0 : 84);
+      int avail = cw - 70 - 24 - ((it[i].due.empty() && it[i].pri.empty()) ? 0 : (it[i].pri.empty() ? 84 : 130));
       float sc = fitText(s, FONT_BODY, t, avail, 0.8f);
       text(s, FONT_BODY, t, cx + 62, my + 1, WHITE, TD::middle_left, sc);
-      if (!it[i].due.empty()) text(s, FONT_SMALL, it[i].due, cx + cw - 20, my + 1, th.accent2, TD::middle_right);
+      std::string rt = it[i].pri;
+      if (!it[i].due.empty()) rt += (rt.empty() ? "" : " · ") + it[i].due;
+      if (!rt.empty()) text(s, FONT_SMALL, rt, cx + cw - 20, my + 1, th.accent2, TD::middle_right);
     }
   }
   button(s, SC_TOGGLE, btn, FONT_LABEL, WHITE, 40, WHITE);
