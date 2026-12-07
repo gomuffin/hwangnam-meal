@@ -1536,6 +1536,65 @@ static bool fetchNotionTodo(String& err) {
   }
   return true;
 }
+static std::vector<String> tmpUrls;
+static String njPage, imgUrlReq;
+static uint8_t* imgBuf = nullptr;
+static size_t imgLen = 0;
+static bool notionListImages(const String& pageId, String& err) {
+  tmpUrls.clear();
+  String id = nid(pageId);
+  JsonDocument f1, c, f2, pg;
+  f1["results"][0]["type"] = true;
+  f1["results"][0]["image"]["type"] = true;
+  f1["results"][0]["image"]["file"]["url"] = true;
+  f1["results"][0]["image"]["external"]["url"] = true;
+  if (!notionCall("GET", "/v1/blocks/" + id + "/children?page_size=100", "", c, &f1, err)) return false;
+  f2["cover"]["type"] = true;
+  f2["cover"]["file"]["url"] = true;
+  f2["cover"]["external"]["url"] = true;
+  String e2;
+  if (notionCall("GET", "/v1/pages/" + id, "", pg, &f2, e2)) {
+    String u = (const char*)(pg["cover"]["file"]["url"] | (const char*)(pg["cover"]["external"]["url"] | ""));
+    if (u.length()) tmpUrls.push_back(u);
+  }
+  for (JsonObject b : c["results"].as<JsonArray>()) {
+    if (String((const char*)(b["type"] | "")) != "image") continue;
+    String u = (const char*)(b["image"]["file"]["url"] | (const char*)(b["image"]["external"]["url"] | ""));
+    if (u.length() && tmpUrls.size() < 8) tmpUrls.push_back(u);
+  }
+  return true;
+}
+static bool downloadImage(const String& url, String& err) {
+  if (imgBuf) { heap_caps_free(imgBuf); imgBuf = nullptr; }
+  imgLen = 0;
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setTimeout(20000);
+  http.setConnectTimeout(10000);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  if (!http.begin(client, url)) { err = "연결 실패"; return false; }
+  int code = http.GET();
+  if (code != 200) { err = "사진 응답 " + String(code); http.end(); return false; }
+  int len = http.getSize();
+  const size_t CAP = 3000000;
+  if (len <= 0 || (size_t)len > CAP) { err = len > 0 ? "사진이 너무 커요" : "사진 크기를 알 수 없어요"; http.end(); return false; }
+  imgBuf = (uint8_t*)heap_caps_malloc(len, MALLOC_CAP_SPIRAM);
+  if (!imgBuf) { err = "메모리가 부족해요"; http.end(); return false; }
+  WiFiClient* st = http.getStreamPtr();
+  size_t got = 0;
+  uint32_t last = millis();
+  while (got < (size_t)len && (http.connected() || st->available())) {
+    int av = st->available();
+    if (av <= 0) { if (millis() - last > 15000) break; delay(5); continue; }
+    int r = st->read(imgBuf + got, min((size_t)av, (size_t)len - got));
+    if (r > 0) { got += r; last = millis(); }
+  }
+  http.end();
+  if (got != (size_t)len) { heap_caps_free(imgBuf); imgBuf = nullptr; err = "사진을 끝까지 받지 못했어요"; return false; }
+  imgLen = got;
+  return true;
+}
 static bool notionSetDone(const String& chk, const std::string& id, bool val, String& err) {
   JsonDocument fb, none;
   fb["properties"][chk]["checkbox"] = val;
@@ -1554,7 +1613,6 @@ static int schedModes(int* m) {
   m[n++] = 0;
   m[n++] = 1;
   if (schedViaNotion()) m[n++] = 2;
-  if (todoOn()) m[n++] = 3;
   return n;
 }
 static const char* schedNextLabel() {
@@ -1645,7 +1703,7 @@ static void drawSched(const std::string& msg) {
 // 노션은 별도 작업(백그라운드)으로 받아서, 받는 동안에도 화면·터치·화면 보정이 멈추지 않게 함
 static void notionTask(void*) {
   String err;
-  bool ok = njKind == 2 ? fetchNotionWeek(err) : fetchNotionTodo(err);
+  bool ok = njKind == 2 ? fetchNotionWeek(err) : njKind == 3 ? fetchNotionTodo(err) : njKind == 4 ? notionListImages(njPage, err) : downloadImage(imgUrlReq, err);
   njErr = err;
   njState = ok ? 2 : 3;
   vTaskDelete(nullptr);
@@ -1665,17 +1723,73 @@ static std::string weekEmptyMsg() {
 }
 static void loadSched();
 // 받기가 끝났으면 결과를 반영 (appLoop에서 계속 불러 줌)
+static bool decodeNotionImage(String& err) {
+  const uint8_t* b = imgBuf;
+  size_t n = imgLen;
+  int w = 0, h = 0;
+  bool png = n > 24 && b[0] == 0x89 && b[1] == 'P';
+  bool jpg = n > 4 && b[0] == 0xFF && b[1] == 0xD8;
+  if (png) {
+    w = (b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19];
+    h = (b[20] << 24) | (b[21] << 16) | (b[22] << 8) | b[23];
+  } else if (jpg) {
+    size_t i = 2;
+    while (i + 9 < n) {
+      if (b[i] != 0xFF) { i++; continue; }
+      uint8_t m = b[i + 1];
+      if (m == 0xC2) { err = "이 사진 형식은 표시할 수 없어요"; return false; }
+      if (m == 0xC0 || m == 0xC1) { h = (b[i + 5] << 8) | b[i + 6]; w = (b[i + 7] << 8) | b[i + 8]; break; }
+      if (m == 0xD8 || m == 0x01 || (m >= 0xD0 && m <= 0xD7) || m == 0xFF) { i += (m == 0xFF) ? 1 : 2; continue; }
+      i += 2 + ((b[i + 2] << 8) | b[i + 3]);
+    }
+  } else { err = "JPG·PNG 사진만 볼 수 있어요"; return false; }
+  if (w <= 0 || h <= 0 || w > 20000 || h > 20000) { err = "사진 정보를 읽지 못했어요"; return false; }
+  float sc = min((float)ui::W / w, (float)ui::H / h);
+  if (sc > 1.f) sc = 1.f;
+  int x = (ui::W - (int)(w * sc)) / 2, y = (ui::H - (int)(h * sc)) / 2;
+  base->fillScreen(0);
+  bool ok = png ? base->drawPng(b, n, x, y, 0, 0, 0, 0, sc, sc) : base->drawJpg(b, n, x, y, 0, 0, 0, 0, sc, sc);
+  if (!ok) err = "사진을 그리지 못했어요";
+  return ok;
+}
+static void showPhoto() {
+  String err;
+  bool ok = imgBuf && decodeNotionImage(err);
+  if (imgBuf) { heap_caps_free(imgBuf); imgBuf = nullptr; }
+  if (!ok) { schedMode = 5; dtMsgShown = true; drawSched(std::string("사진을 표시하지 못했어요\n") + err.c_str()); return; }
+  schedMode = 6;
+  frShow(32);
+}
+static std::vector<String> dtUrls;
+static bool dtMsgShown = false;
+static bool dtListPending = false;
+static int dtPhotoIdx = 0;
 static void njPoll() {
+  if (njState == 0 && dtListPending && schedMode == 5) { dtListPending = false; njStart(4); }
   if (njState < 2) return;
   int st = njState, kind = njKind;
   njState = 0;
+  if (kind == 4) {  // 사진 목록
+    if (st == 2 && schedMode == 5 && njPage == dtCur.id.c_str()) {
+      dtCur.imgs = (int)tmpUrls.size();
+      dtUrls = tmpUrls;
+      if (dtCur.imgs) drawSched("");
+    }
+    return;
+  }
+  if (kind == 5) {  // 사진 내려받기 끝
+    if (schedMode != 5 && schedMode != 6) { if (imgBuf) { heap_caps_free(imgBuf); imgBuf = nullptr; } return; }
+    if (st == 2) showPhoto();
+    else { schedMode = 5; dtMsgShown = true; drawSched(std::string("사진을 받지 못했어요\n") + njErr.c_str()); }
+    return;
+  }
   if (st == 2) {
     if (kind == 2) { for (int i = 0; i < 7; i++) weekEv[i].swap(nwTmp[i]); weekOk = true; weekAt = millis(); weekErr = ""; }
     else { todoItems.swap(ntTmp); todoOk = true; todoAt = millis(); todoErr = ""; }
   } else {
     if (kind == 2) { weekErr = njErr; weekErrAt = millis(); } else { todoErr = njErr; todoErrAt = millis(); }
   }
-  if (app == APP_SCHED) loadSched();
+  if (app == APP_SCHED && schedMode != 5 && schedMode != 6) loadSched();
 }
 static void loadSched() {
   int i = schedTomorrow ? 1 : 0;
@@ -1709,14 +1823,18 @@ static void loadSched() {
   lastInteract = millis();
 }
 
-static bool dtMsgShown = false;
 static void schedCloseDetail() { schedMode = schedBack; dtMsgShown = false; loadSched(); }
 static void schedOpenDetail(const ui::Detail& d) {
   schedBack = schedMode;
   dtCur = d;
   schedMode = 5;
   dtMsgShown = false;
+  dtUrls.clear();
   drawSched("");
+  if (notionOn() && !d.id.empty()) {
+    njPage = d.id.c_str();
+    if (!njStart(4)) dtListPending = true;
+  }
 }
 static void schedToggle() {  // 노션 체크박스에 반영
   bool todo = dtCur.todo;
@@ -1735,11 +1853,30 @@ static void schedToggle() {  // 노션 체크박스에 반영
   drawSched("");
 }
 static void schedTap(int tx, int ty) {
+  if (schedMode == 6) {  // 사진 보는 중: 누르면 다음 사진, 끝이면 자세히 화면으로
+    if (njState == 1) return;
+    dtPhotoIdx++;
+    if (dtPhotoIdx >= (int)dtUrls.size()) { schedMode = 5; drawSched(""); return; }
+    imgUrlReq = dtUrls[dtPhotoIdx];
+    njStart(5);
+    return;
+  }
   if (schedMode == 5) {
-    bool two = dtCur.hasCheck && !dtCur.id.empty();
     if (dtMsgShown) { dtMsgShown = false; drawSched(""); return; }
-    if (ui::hit(ui::dtBtn(1, two), tx, ty)) schedCloseDetail();
-    else if (two && ui::hit(ui::dtBtn(0, true), tx, ty)) schedToggle();
+    int act[3], n = ui::dtActions(dtCur, act);
+    for (int i = 0; i < n; i++) {
+      if (!ui::hit(ui::dtBtn(i, n), tx, ty)) continue;
+      if (act[i] == 3) schedCloseDetail();
+      else if (act[i] == 1) schedToggle();
+      else if (act[i] == 2 && dtUrls.size()) {
+        if (njState == 1) { dtMsgShown = true; drawSched("잠시 뒤에 다시 눌러 주세요"); return; }
+        dtPhotoIdx = 0;
+        imgUrlReq = dtUrls[0];
+        drawSched("사진을 불러오는 중이에요");
+        njStart(5);
+      }
+      return;
+    }
     return;
   }
   if (ui::hit(ui::SC_TOGGLE, tx, ty)) {
@@ -1765,7 +1902,11 @@ static void schedTap(int tx, int ty) {
   }
   if (schedMode == 2) {
     for (int i = 0; i < 7; i++)
-      if (ui::hit(ui::scRowRect(i), tx, ty) && !weekEv[i].empty()) { schedDay = i; schedMode = 4; drawSched(""); return; }
+      if (ui::hit(ui::scRowRect(i), tx, ty) && !weekEv[i].empty()) {
+        const ui::Event& e0 = weekEv[i][0];
+        if (e0.hasCheck && !e0.id.empty() && tx >= 16 + 118 && tx <= 16 + 156) { dtCur = detailOfEvent(e0); schedToggle(); return; }  // 체크 칸: 바로 체크
+        schedDay = i; schedMode = 4; drawSched(""); return;
+      }
     return;
   }
   // 오늘·내일·하루 목록: 눌린 일정 자세히
@@ -1776,6 +1917,7 @@ static void schedTap(int tx, int ty) {
   for (int k = 0; k < rows; k++)
     if (ui::hit(ui::scEvRect(n, k), tx, ty)) {
       ui::Detail d = detailOfEvent(lst[k]);
+      if (d.hasCheck && !d.id.empty() && tx >= 16 + 94 && tx <= 16 + 132) { dtCur = d; schedToggle(); return; }  // 체크 칸: 바로 체크
       if (!viaN && schedMode != 4 && d.when.empty()) d.when = lst[k].allDay ? "종일" : lst[k].start;
       schedOpenDetail(d);
       return;
@@ -2619,7 +2761,7 @@ static void appLoop() {
       njPoll();
       if (home) openApp(APP_HOME);
       else if (tap) schedTap(tx, ty);
-      else if (idle > 90000UL && schedMode != 5) goStart();
+      else if (idle > 90000UL && schedMode != 5 && schedMode != 6) goStart();
       break;
     }
     case APP_PICK: {

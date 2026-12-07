@@ -7,11 +7,19 @@ namespace ui {
 struct Detail {
   std::string title, when, pri, tag, notes, id;
   bool hasCheck = false, done = false, todo = false;
+  int imgs = 0;  // 노션 페이지에 들어 있는 사진 수
 };
-// 아래 두 버튼: 확인(체크) / 닫기. 체크가 없으면 닫기만 넓게
-inline Btn dtBtn(int i, bool two) {
-  const int bw = two ? (W - 32 - 12) / 2 : W - 32;
-  return {16 + (two ? i * (bw + 12) : 0), SC_TOGGLE.y, bw, SC_TOGGLE.h};
+// 아래 버튼들: 1 완료 체크, 2 사진 보기, 3 닫기 (있는 것만, 같은 너비로)
+inline int dtActions(const Detail& d, int* act) {
+  int n = 0;
+  if (d.hasCheck && !d.id.empty()) act[n++] = 1;
+  if (d.imgs > 0) act[n++] = 2;
+  act[n++] = 3;
+  return n;
+}
+inline Btn dtBtn(int i, int n) {
+  const int gap = 10, bw = (W - 32 - gap * (n - 1)) / n;
+  return {16 + i * (bw + gap), SC_TOGGLE.y, bw, SC_TOGGLE.h};
 }
 inline std::vector<std::string> wrapLines(Spr& s, const uint8_t* f, const std::string& t, int maxW, int maxLines) {
   std::vector<std::string> out;
@@ -68,9 +76,12 @@ inline void renderDetail(Spr& s, int wday, const Detail& d, const std::string& m
       for (auto& l : nl) { text(s, FONT_BODY, l, px, y + 12, 0xE6E6F2u, TD::middle_left); y += 28; }
     }
   }
-  bool two = d.hasCheck && !d.id.empty();
-  if (two) button(s, dtBtn(0, true), d.todo ? "완료하기" : (d.done ? "체크 해제" : "완료 체크"), FONT_LABEL, WHITE, 70, WHITE);
-  button(s, dtBtn(1, two), "닫기", FONT_LABEL, WHITE, 40, WHITE);
+  int act[3];
+  int n = dtActions(d, act);
+  for (int i = 0; i < n; i++) {
+    std::string lb = act[i] == 1 ? (d.todo ? "완료하기" : (d.done ? "체크 해제" : "완료 체크")) : act[i] == 2 ? "사진 " + std::to_string(d.imgs) + "장" : "닫기";
+    button(s, dtBtn(i, n), lb, FONT_LABEL, WHITE, act[i] == 3 ? 40 : 70, WHITE);
+  }
 }
 
 }  // namespace ui
