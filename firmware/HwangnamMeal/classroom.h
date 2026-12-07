@@ -12,10 +12,10 @@ inline Btn clHubRect(int i, int n) {
   if (h > hmax) h = hmax;
   return {16 + (i % cols) * (w + gap), ay + (i / cols) * (h + gap), w, h};
 }
-inline void renderClassHub(Spr& s, int wday, const char* const* names, const char* const* subs, int n) {
+inline void renderClassHub(Spr& s, int wday, const char* const* names, const char* const* subs, int n, const char* title = "교실") {
   const Theme& th = themeFor(wday);
   drawBackground(s, th, 7311u);
-  appHeader(s, th, "교실", "");
+  appHeader(s, th, title, "");
   for (int i = 0; i < n; i++) {
     Btn b = clHubRect(i, n);
     glassCard(s, b.x, b.y, b.w, b.h, 22);
@@ -185,5 +185,63 @@ inline void renderStickers(Spr& s, int wday, const int* score) {
     s.fillRect(b.x + b.w - 29, by - 8, 3, 17, th.bottom);
   }
   button(s, ST_RESET, "모두 0점", FONT_LABEL, WHITE, 40, WHITE);
+}
+
+// ---------------- 내 앱 (선생님이 AI로 만든 작은 앱) ----------------
+struct MaRow { int kind = 0; std::string text, value, b1, b2; };  // 0 글, 1 숫자(+/-), 2 버튼, 3 타이머, 4 뽑기
+inline Btn maRowRect(int i, int n) {
+  const int ay = 88, avail = H - ay - 12;
+  int h = avail / (n < 1 ? 1 : n);
+  const int hmax = WIDE ? 84 : 78;
+  if (h > hmax) h = hmax;
+  return {16, ay + i * h, W - 32, h - 8};
+}
+inline Btn maBtn(int i, int n, int k) {  // k 0: 왼쪽(-), 1: 오른쪽(+, 버튼)
+  Btn r = maRowRect(i, n);
+  return {r.x + r.w - (k == 0 ? 128 : 66), r.y + (r.h - 52) / 2, 52, 52};
+}
+inline Btn maMainBtn(int i, int n, int kind) {
+  Btn r = maRowRect(i, n);
+  if (kind == 2) return r;
+  return {r.x + r.w - 124, r.y + (r.h - 50) / 2, 112, 50};
+}
+inline void renderMyApp(Spr& s, int wday, const std::string& title, const std::vector<MaRow>& rows) {
+  const Theme& th = themeFor(wday);
+  drawBackground(s, th, 7316u);
+  appHeader(s, th, "", "");
+  std::string tt = title;
+  float sc = fitText(s, FONT_MENU, tt, W - 100 - 20, 0.6f);
+  text(s, FONT_MENU, tt, 74, 40, WHITE, TD::middle_left, sc);
+  const int n = (int)rows.size();
+  for (int i = 0; i < n; i++) {
+    const MaRow& r = rows[i];
+    Btn b = maRowRect(i, n);
+    if (r.kind == 2) { button(s, b, r.text, FONT_MENU, th.accent, 255, th.bottom); continue; }
+    glassCard(s, b.x, b.y, b.w, b.h, 18);
+    int right = b.x + b.w - 14;
+    if (r.kind == 1) right = maBtn(i, n, 0).x - 12;
+    else if (r.kind == 3 || r.kind == 4) right = maMainBtn(i, n, r.kind).x - 12;
+    if (r.kind == 0) {
+      std::string t0 = r.text;
+      float f = fitText(s, FONT_MENU, t0, b.w - 32, 0.6f);
+      text(s, FONT_MENU, t0, b.x + 16, b.y + b.h / 2, WHITE, TD::middle_left, f);
+      continue;
+    }
+    int vw = r.value.empty() ? 0 : textW(s, FONT_MENU, r.value) + 14;
+    std::string t1 = r.text;
+    float f = fitText(s, FONT_MENU, t1, right - b.x - 16 - vw, 0.55f);
+    text(s, FONT_MENU, t1, b.x + 16, b.y + b.h / 2, WHITE, TD::middle_left, f);
+    if (!r.value.empty()) text(s, FONT_MENU, r.value, right, b.y + b.h / 2, th.accent2, TD::middle_right);
+    if (r.kind == 1) {
+      Btn m = maBtn(i, n, 0), p = maBtn(i, n, 1);
+      s.fillSmoothCircle(m.x + 26, m.y + 26, 24, mix(WHITE, th.bottom, 0.6f));
+      s.fillRect(m.x + 14, m.y + 25, 24, 3, th.bottom);
+      s.fillSmoothCircle(p.x + 26, p.y + 26, 24, th.accent);
+      s.fillRect(p.x + 14, p.y + 25, 24, 3, th.bottom);
+      s.fillRect(p.x + 25, p.y + 14, 3, 24, th.bottom);
+    } else {
+      button(s, maMainBtn(i, n, r.kind), r.b1, FONT_LABEL, th.accent, 255, th.bottom);
+    }
+  }
 }
 }  // namespace ui

@@ -93,6 +93,15 @@ int main(int argc, char** argv) {
     ui::renderGroups(s, 1, 5, gm, true); dump(s, out + "/cl_gm.rgb");
     int sc[6] = {3, 5, 0, 12, 7, 1};
     ui::renderStickers(s, 1, sc); dump(s, out + "/cl_stk.rgb");
+    {
+      std::vector<ui::MaRow> rows(5);
+      rows[0].kind = 0; rows[0].text = "오늘 급식 어땠어요?";
+      rows[1].kind = 1; rows[1].text = "맛있어요"; rows[1].value = "12";
+      rows[2].kind = 3; rows[2].text = "토의 시간"; rows[2].value = "02:59"; rows[2].b1 = "멈춤";
+      rows[3].kind = 4; rows[3].text = "청소 구역"; rows[3].value = "칠판"; rows[3].b1 = "뽑기";
+      rows[4].kind = 2; rows[4].text = "처음부터";
+      ui::renderMyApp(s, 1, "급식 투표", rows); dump(s, out + "/cl_app.rgb");
+    }
   }
   for (int md = 0; md < 5; md++) {
     pf::drawMood(s, md, 0.85f, 3000 + md * 20000, ui::W, ui::H);

@@ -138,6 +138,13 @@ static const char PAGE_FORM[] = R"HTML(<header class="top"><div class="brand"><b
 <div class="f"><span class="l">수업 시간(분) · 쉬는 시간(분) · 4교시 뒤 점심시간(분)</span><div style="display:flex;gap:8px"><input name="tcl" id="tcl" type="number" min="10" max="90"><input name="tbk" id="tbk" type="number" min="0" max="60"><input name="tlu" id="tlu" type="number" min="0" max="120"></div></div>
 <div class="f"><span class="l">요일별 시간표 — 월~금 5줄, 한 줄에 6교시를 쉼표로</span><textarea name="ttab" id="ttab" placeholder="국어,수학,과학,체육,사회,창체&#10;..."></textarea></div>
 <div class="f"><span class="l">오늘의 알림장 (줄바꿈 그대로 표시)</span><textarea name="memo" id="memo" placeholder="내일 준비물: 색연필, 가위&#10;오늘 숙제: 수학익힘 30쪽"></textarea></div></div>
+<div class="card"><h2>🧩 내 앱 (AI로 만든 앱)</h2>
+<p class="hint">AI에게 "교실에서 쓸 앱"을 부탁해 받은 <b>앱 글(JSON)</b>을 붙여 넣으면, 디스플레이의 [교실] → [내 앱]에서 바로 실행됩니다. 컴파일이 필요 없어요. (이 카드는 위쪽 [저장]과 따로 [이 칸에 저장]으로 저장됩니다.)</p>
+<div class="f" style="margin-top:8px"><span class="l">칸 고르기</span><select id="aslot"><option value="0">1번 칸</option><option value="1">2번 칸</option><option value="2">3번 칸</option><option value="3">4번 칸</option></select></div>
+<div class="f"><span class="l">앱 글</span><textarea id="ajson" style="min-height:160px;font-family:monospace;font-size:13px" placeholder='{"name":"급식 투표","vars":{"좋아요":0},"items":[{"type":"counter","text":"좋아요","var":"좋아요"}]}'></textarea></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" id="asave">이 칸에 저장</button><button type="button" id="aex1">예제: 투표</button><button type="button" id="aex2">예제: 당번 뽑기</button><button type="button" id="aex3">예제: 활동 타이머</button></div>
+<div class="hint" id="amsg" style="margin-top:8px"></div>
+<p class="hint">만들 수 있는 부품: <b>label</b>(글) · <b>counter</b>(숫자 +/−) · <b>button</b>(눌러서 do 실행: add/sub/set/reset) · <b>timer</b>(sec초) · <b>pick</b>(list에서 무작위). 글자 안의 {변수이름}과 {time}은 값으로 바뀝니다.</p></div>
 <div class="card"><h2>🔗 바로가기 (최대 6개)</h2>
 <p class="hint">버튼 이름과 주소를 넣으세요. 디스플레이에서 누르면 USB로 연결된 PC에서 열리고 QR 코드도 표시됩니다.</p>
 <div id="links"></div></div>
@@ -291,6 +298,23 @@ const dz = $('drop');
 ['dragover', 'dragenter'].forEach(n => dz.addEventListener(n, e => { e.preventDefault(); dz.classList.add('on'); }));
 ['dragleave', 'drop'].forEach(n => dz.addEventListener(n, e => { e.preventDefault(); dz.classList.remove('on'); }));
 dz.addEventListener('drop', e => add(e.dataTransfer.files));
+
+// 내 앱
+const EX = [
+  {"name":"급식 투표","vars":{"좋아요":0,"별로":0},"items":[{"type":"label","text":"오늘 급식 어땠어요?"},{"type":"counter","text":"맛있어요","var":"좋아요"},{"type":"counter","text":"별로예요","var":"별로"},{"type":"button","text":"처음부터","do":["reset"]}]},
+  {"name":"청소 당번 뽑기","vars":{"당번":"-"},"items":[{"type":"label","text":"오늘의 청소 구역"},{"type":"pick","text":"교실","var":"당번","list":["칠판","바닥","창문","쓰레기통","사물함"]},{"type":"label","text":"지금 시각 {time}"}]},
+  {"name":"활동 타이머","vars":{"라운드":1},"items":[{"type":"timer","text":"토의 시간","sec":180},{"type":"timer","text":"발표 시간","sec":60},{"type":"counter","text":"라운드","var":"라운드"},{"type":"button","text":"다음 라운드","do":["add 라운드 1"]}]}
+];
+async function aload() { try { $('ajson').value = await (await fetch('/appget' + q + '&slot=' + $('aslot').value)).text(); } catch (e) {} }
+$('aslot').onchange = aload; aload();
+for (let i = 1; i <= 3; i++) $('aex' + i).onclick = () => { $('ajson').value = JSON.stringify(EX[i - 1], null, 1); };
+$('asave').onclick = async () => {
+  $('amsg').textContent = '저장하는 중…';
+  try {
+    const r = await (await fetch('/appsave' + q, {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'}, body: new URLSearchParams({slot: $('aslot').value, json: $('ajson').value})})).json();
+    $('amsg').textContent = (r.ok ? '✅ ' : '⚠️ ') + r.msg;
+  } catch (e) { $('amsg').textContent = '⚠️ 기기에 연결되지 않았어요'; }
+};
 $('delall').onclick = async () => { if (confirm('저장된 사진을 모두 지울까요?')) { await fetch('/pdelall' + q, {method: 'POST'}); list(); } };
 list();
 if (location.hash.length > 1 && document.getElementById('s-' + location.hash.slice(1))) tab(location.hash.slice(1));

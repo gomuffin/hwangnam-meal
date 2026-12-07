@@ -2649,7 +2649,7 @@ static void handleFrameSave() {
 }
 
 // ---------------- 교실 (시간표 · 알림장 · 모둠 · 스티커) ----------------
-static int clPage = 0;  // 0 허브, 1 시간표, 2 알림장, 3 모둠, 4 스티커
+static int clPage = 0;  // 0 허브, 1 시간표, 2 알림장, 3 모둠, 4 스티커, 5 내 앱 목록, 6 내 앱 실행
 static int clSec = -1, gmN = 5;
 static bool gmShuffled = false;
 static std::vector<std::string> gmMembers;
@@ -2763,9 +2763,226 @@ static void gmShuffle() {
   }
   gmShuffled = true;
 }
-static const char* const CL_NAMES[] = {"시간표", "알림장", "모둠 뽑기", "칭찬 스티커"};
-static const char* const CL_SUBS[] = {"카운트다운", "오늘 전달 사항", "모둠 섞기", "모둠 점수판"};
-static int clHubN() { return 4; }
+static const char* const CL_NAMES[] = {"시간표", "알림장", "모둠 뽑기", "칭찬 스티커", "내 앱"};
+static const char* const CL_SUBS[] = {"카운트다운", "오늘 전달 사항", "모둠 섞기", "모둠 점수판", "AI로 만든 앱"};
+static int clHubN() { return 5; }
+// ---- 내 앱: JSON으로 적은 작은 앱을 실행 (컴파일 없이 설정 페이지에서 넣음) ----
+struct MaItem {
+  int kind = 0;  // 0 label, 1 counter, 2 button, 3 timer, 4 pick
+  std::string text, var;
+  int step = 1, sec = 60;
+  std::vector<std::string> act, list;
+  uint32_t endAt = 0;
+  bool run = false;
+  bool done = false;
+};
+static constexpr int MA_SLOTS = 4;
+static std::string maName;
+static std::vector<MaItem> maItems;
+static std::vector<std::pair<std::string, std::string>> maVars, maInit;
+static int maSlot = 0, maSec = -1;
+static std::string maGet(const std::string& k) {
+  for (auto& v : maVars) if (v.first == k) return v.second;
+  return std::string();
+}
+static void maSet(const std::string& k, const std::string& val) {
+  for (auto& v : maVars) if (v.first == k) { v.second = val; return; }
+  if (maVars.size() < 24) maVars.push_back({k, val});
+}
+static std::string maInterp(const std::string& t) {
+  std::string out;
+  for (size_t i = 0; i < t.size();) {
+    if (t[i] == '{') {
+      size_t e = t.find('}', i);
+      if (e != std::string::npos) {
+        std::string k = t.substr(i + 1, e - i - 1);
+        if (k == "time") {
+          struct tm tm_;
+          char b[8] = "--:--";
+          if (localNow(tm_)) snprintf(b, sizeof b, "%02d:%02d", tm_.tm_hour, tm_.tm_min);
+          out += b;
+        } else out += maGet(k);
+        i = e + 1;
+        continue;
+      }
+    }
+    out += t[i++];
+  }
+  return out;
+}
+static std::string maStr(JsonVariantConst v) {
+  if (v.is<const char*>()) return v.as<const char*>();
+  if (v.is<long>()) return std::to_string(v.as<long>());
+  if (v.is<float>()) { char b[16]; snprintf(b, sizeof b, "%g", v.as<float>()); return b; }
+  return std::string();
+}
+// 앱 글을 읽어 구조로 바꿈. 잘못되면 이유를 err에 넣고 false
+static bool maParse(const std::string& json, std::string& name, std::vector<MaItem>& items, std::vector<std::pair<std::string, std::string>>& vars, std::string& err) {
+  JsonDocument doc;
+  DeserializationError de = deserializeJson(doc, json);
+  if (de) { err = std::string("JSON 형식 오류: ") + de.c_str(); return false; }
+  name = maStr(doc["name"]);
+  if (name.empty()) name = "내 앱";
+  vars.clear();
+  items.clear();
+  if (doc["vars"].is<JsonObjectConst>()) for (JsonPairConst kv : doc["vars"].as<JsonObjectConst>()) vars.push_back({kv.key().c_str(), maStr(kv.value())});
+  if (!doc["items"].is<JsonArrayConst>()) { err = "items(화면 부품 목록)가 없어요"; return false; }
+  for (JsonVariantConst it : doc["items"].as<JsonArrayConst>()) {
+    if (items.size() >= 7) break;
+    MaItem m;
+    std::string ty = maStr(it["type"]);
+    if (ty == "label") m.kind = 0;
+    else if (ty == "counter") m.kind = 1;
+    else if (ty == "button") m.kind = 2;
+    else if (ty == "timer") m.kind = 3;
+    else if (ty == "pick") m.kind = 4;
+    else { err = "알 수 없는 type: " + ty; return false; }
+    m.text = maStr(it["text"]);
+    m.var = maStr(it["var"]);
+    if (it["step"].is<int>()) m.step = it["step"].as<int>();
+    if (it["sec"].is<int>()) m.sec = it["sec"].as<int>();
+    if (m.sec < 1) m.sec = 1;
+    if (m.sec > 5999) m.sec = 5999;
+    if (it["do"].is<JsonArrayConst>()) for (JsonVariantConst a : it["do"].as<JsonArrayConst>()) m.act.push_back(maStr(a));
+    if (it["list"].is<JsonArrayConst>()) for (JsonVariantConst a : it["list"].as<JsonArrayConst>()) m.list.push_back(maStr(a));
+    if ((m.kind == 1 || m.kind == 4) && m.var.empty()) { err = "counter/pick에는 var(변수 이름)가 필요해요"; return false; }
+    if (m.kind == 4 && m.list.empty()) { err = "pick에는 list(후보 목록)가 필요해요"; return false; }
+    items.push_back(m);
+  }
+  if (items.empty()) { err = "items가 비어 있어요"; return false; }
+  return true;
+}
+static std::string maSlotKey(int slot) { return "app" + std::to_string(slot); }
+static bool maLoadSlot(int slot, std::string* nameOut = nullptr) {
+  std::string js = prefs.getString(maSlotKey(slot).c_str(), "").c_str();
+  if (js.empty()) return false;
+  std::string err, nm;
+  std::vector<MaItem> its;
+  std::vector<std::pair<std::string, std::string>> vs;
+  if (!maParse(js, nm, its, vs, err)) { if (nameOut) *nameOut = "(오류) " + err; return false; }
+  if (nameOut) { *nameOut = nm; return true; }
+  maName = nm; maItems = its; maVars = vs; maInit = vs;
+  return true;
+}
+static void maAct(const std::string& a) {
+  char op[12] = "", k[40] = "", v[60] = "";
+  int n = sscanf(a.c_str(), "%11s %39s %59[^\n]", op, k, v);
+  std::string o = op;
+  if (o == "reset") { maVars = maInit; return; }
+  if (n < 2) return;
+  if (o == "set" && n >= 3) maSet(k, v);
+  else if (o == "add" || o == "sub") {
+    long cur = atol(maGet(k).c_str()), d = n >= 3 ? atol(v) : 1;
+    maSet(k, std::to_string(o == "add" ? cur + d : cur - d));
+  }
+}
+static void maDraw() {
+  std::vector<ui::MaRow> rows;
+  for (auto& m : maItems) {
+    ui::MaRow r;
+    r.kind = m.kind;
+    r.text = maInterp(m.text);
+    if (m.kind == 1) r.value = maGet(m.var);
+    else if (m.kind == 3) {
+      int rem = m.run ? (int)((int32_t)(m.endAt - millis()) / 1000) + 1 : (m.done ? 0 : m.sec);
+      if (rem < 0) rem = 0;
+      char b[12];
+      snprintf(b, sizeof b, "%02d:%02d", rem / 60, rem % 60);
+      r.value = m.done && !m.run ? "끝!" : b;
+      r.b1 = m.run ? "멈춤" : "시작";
+    } else if (m.kind == 4) { r.value = maGet(m.var); r.b1 = "뽑기"; }
+    rows.push_back(r);
+  }
+  ui::renderMyApp(*frame, nowWday(), maName, rows);
+  presentAll();
+  maSec = (int)(millis() / 1000);
+}
+static void maTap(int tx, int ty) {
+  int n = (int)maItems.size();
+  for (int i = 0; i < n; i++) {
+    MaItem& m = maItems[i];
+    bool changed = false;
+    if (m.kind == 1) {
+      long cur = atol(maGet(m.var).c_str());
+      if (ui::hit(ui::maBtn(i, n, 0), tx, ty)) { maSet(m.var, std::to_string(cur - m.step)); changed = true; }
+      else if (ui::hit(ui::maBtn(i, n, 1), tx, ty)) { maSet(m.var, std::to_string(cur + m.step)); changed = true; }
+    } else if (m.kind == 2 && ui::hit(ui::maMainBtn(i, n, 2), tx, ty)) {
+      for (auto& a : m.act) maAct(a);
+      changed = true;
+    } else if (m.kind == 3 && ui::hit(ui::maMainBtn(i, n, 3), tx, ty)) {
+      if (m.run) { m.run = false; m.sec = max(1, (int)((int32_t)(m.endAt - millis()) / 1000)); }
+      else { m.run = true; m.done = false; m.endAt = millis() + (uint32_t)m.sec * 1000UL; }
+      changed = true;
+    } else if (m.kind == 4 && ui::hit(ui::maMainBtn(i, n, 4), tx, ty)) {
+      maSet(m.var, m.list[(size_t)random((long)m.list.size())]);
+      changed = true;
+    }
+    if (changed) { maDraw(); return; }
+  }
+}
+static void maTick() {
+  bool any = false, redraw = false;
+  for (auto& m : maItems) {
+    if (m.kind != 3 || !m.run) continue;
+    any = true;
+    if ((int32_t)(millis() - m.endAt) >= 0) { m.run = false; m.done = true; redraw = true; }
+  }
+  if (redraw || (any && (int)(millis() / 1000) != maSec)) maDraw();
+}
+static void handleAppSave() {
+  if (server.arg("pin") != setPin) { server.send(403, "application/json", "{\"ok\":false,\"msg\":\"PIN이 달라요\"}"); return; }
+  int slot = server.arg("slot").toInt();
+  if (slot < 0 || slot >= MA_SLOTS) { server.send(200, "application/json", "{\"ok\":false,\"msg\":\"칸 번호가 잘못됐어요\"}"); return; }
+  std::string js = trim(std::string(server.arg("json").c_str()));
+  if (js.empty()) {
+    prefs.remove(maSlotKey(slot).c_str());
+    server.send(200, "application/json", "{\"ok\":true,\"msg\":\"지웠어요\"}");
+    return;
+  }
+  if (js.size() > 3500) { server.send(200, "application/json", "{\"ok\":false,\"msg\":\"앱 글이 너무 길어요(3500자 이하)\"}"); return; }
+  std::string err, nm;
+  std::vector<MaItem> its;
+  std::vector<std::pair<std::string, std::string>> vs;
+  if (!maParse(js, nm, its, vs, err)) {
+    JsonDocument d;
+    d["ok"] = false;
+    d["msg"] = err;
+    std::string o;
+    serializeJson(d, o);
+    server.send(200, "application/json", o.c_str());
+    return;
+  }
+  prefs.putString(maSlotKey(slot).c_str(), js.c_str());
+  JsonDocument d;
+  d["ok"] = true;
+  d["msg"] = "저장했어요: " + nm + " (디스플레이 [교실] → [내 앱])";
+  std::string o;
+  serializeJson(d, o);
+  server.send(200, "application/json", o.c_str());
+}
+static void handleAppGet() {
+  if (server.arg("pin") != setPin) { server.send(403, "text/plain", ""); return; }
+  int slot = server.arg("slot").toInt();
+  if (slot < 0 || slot >= MA_SLOTS) { server.send(200, "text/plain", ""); return; }
+  server.send(200, "text/plain; charset=utf-8", prefs.getString(maSlotKey(slot).c_str(), ""));
+}
+static void clDrawMyAppList() {
+  static std::string nm[MA_SLOTS];
+  static char nb[MA_SLOTS][8];
+  static const char* names[MA_SLOTS];
+  static const char* subs[MA_SLOTS];
+  for (int i = 0; i < MA_SLOTS; i++) {
+    std::string n;
+    bool ok = maLoadSlot(i, &n);
+    nm[i] = n.empty() ? "(비어 있음)" : n;
+    names[i] = nm[i].c_str();
+    subs[i] = ok ? "눌러서 실행" : (n.empty() ? "설정 페이지에서 넣어요" : "앱 글을 고쳐 주세요");
+    (void)nb;
+  }
+  ui::renderClassHub(*frame, nowWday(), names, subs, MA_SLOTS, "내 앱");
+  presentAll();
+}
+
 static void clDraw() {
   int wd = nowWday();
   switch (clPage) {
@@ -2774,6 +2991,8 @@ static void clDraw() {
     case 2: ui::renderMemo(*frame, wd, dayTitle(0), cfgMemo); presentAll(); break;
     case 3: ui::renderGroups(*frame, wd, gmN, gmMembers, gmShuffled); presentAll(); break;
     case 4: ui::renderStickers(*frame, wd, stkScore); presentAll(); break;
+    case 5: clDrawMyAppList(); break;
+    case 6: maDraw(); break;
   }
 }
 static void clOpen(int page) {
@@ -2782,10 +3001,18 @@ static void clOpen(int page) {
   clDraw();
 }
 static void clLoop(bool tap, int tx, int ty, bool home) {
-  if (home) { if (clPage == 0) openApp(APP_HOME); else clOpen(0); return; }
+  if (home) { if (clPage == 0) openApp(APP_HOME); else if (clPage == 6) clOpen(5); else clOpen(0); return; }
   if (tap) lastInteract = millis();
   if (clPage == 0) {
     if (tap) for (int i = 0; i < clHubN(); i++) if (ui::hit(ui::clHubRect(i, clHubN()), tx, ty)) { clOpen(i + 1); return; }
+  } else if (clPage == 5) {
+    if (tap) for (int i = 0; i < MA_SLOTS; i++) if (ui::hit(ui::clHubRect(i, MA_SLOTS), tx, ty)) {
+      if (maLoadSlot(i)) { maSlot = i; clOpen(6); }
+      return;
+    }
+  } else if (clPage == 6) {
+    if (tap) maTap(tx, ty);
+    maTick();
   } else if (clPage == 1) {
     struct tm t;
     if (localNow(t) && t.tm_sec != clSec) clDrawTt();
@@ -3289,6 +3516,8 @@ void setup() {
   server.on("/pdelall", HTTP_POST, handlePhotoDelAll);
   server.on("/pup", HTTP_POST, handlePhotoUploadDone, handlePhotoUpload);
   server.on("/fsave", HTTP_POST, handleFrameSave);
+  server.on("/appsave", HTTP_POST, handleAppSave);
+  server.on("/appget", HTTP_GET, handleAppGet);
   wifiSsid = prefs.getString("ssid", FALLBACK_SSID);
   wifiPass = prefs.getString("pass", FALLBACK_PASS);
   WiFi.mode(WIFI_STA);
