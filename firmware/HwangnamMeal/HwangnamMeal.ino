@@ -1350,9 +1350,23 @@ static bool fetchNotionWeek(String& err) {
 static bool fetchNotionTodo(String& err) {
   if (!notionSchema(cfgNtd, nsTodo, err)) return false;
   JsonDocument fb;
-  if (nsTodo.check.length()) {
-    fb["filter"]["property"] = nsTodo.check;
-    fb["filter"]["checkbox"]["equals"] = false;
+  {
+    JsonArray andArr = fb["filter"]["and"].to<JsonArray>();
+    if (nsTodo.check.length()) {
+      JsonObject c = andArr.add<JsonObject>();
+      c["property"] = nsTodo.check;
+      c["checkbox"]["equals"] = false;
+    }
+    if (nsTodo.date.length() && todayDays()) {  // 아주 오래된 할 일이 목록을 채우지 않도록 2주 전부터만
+      JsonArray orArr = andArr.add<JsonObject>()["or"].to<JsonArray>();
+      JsonObject e = orArr.add<JsonObject>();
+      e["property"] = nsTodo.date;
+      e["date"]["is_empty"] = true;
+      JsonObject a = orArr.add<JsonObject>();
+      a["property"] = nsTodo.date;
+      a["date"]["on_or_after"] = ymdOf(todayDays() - 14);
+    }
+    if (andArr.size() == 0) fb.remove("filter");
   }
   if (nsTodo.date.length()) {
     JsonObject so = fb["sorts"].add<JsonObject>();
@@ -1466,7 +1480,14 @@ static void loadSched() {
   if (schedViaNotion()) {
     if (weekOk && millis() - weekAt < 60000UL) { drawSched(""); return; }
     drawSched("일정을 불러오는 중이에요");
-    if (fetchNotionWeek(err)) { weekOk = true; weekAt = millis(); drawSched(""); }
+    if (fetchNotionWeek(err)) {
+      weekOk = true;
+      weekAt = millis();
+      size_t tot = 0;
+      for (int k = 0; k < 7; k++) tot += weekEv[k].size();
+      if (tot == 0) drawSched(std::string("이번 주 일정이 없어요\n(노션 연결은 됐어요 · 날짜 속성: ") + nsSched.date.c_str() + ")");
+      else drawSched("");
+    }
     else { weekOk = false; drawSched(std::string("일정을 불러오지 못했어요\n") + err.c_str()); }
     lastInteract = millis();
     return;
