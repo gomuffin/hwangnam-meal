@@ -122,6 +122,13 @@ int tmPreset = 5;
 std::vector<ui::Event> schedEv[2];
 std::vector<ui::Event> weekEv[7];
 std::vector<ui::TodoItem> todoItems;
+std::vector<ui::Event> nwTmp[7];        // 백그라운드에서 받은 결과(화면은 완료 뒤에 바꿔 끼움)
+std::vector<ui::TodoItem> ntTmp;
+volatile int njState = 0;               // 0 쉼, 1 받는 중, 2 성공, 3 실패
+int njKind = 0;                         // 2 주간 일정, 3 할 일
+String njErr;
+uint32_t weekErrAt = 0, todoErrAt = 0;
+String weekErr, todoErr;
 uint32_t weekAt = 0, todoAt = 0;
 bool weekOk = false, todoOk = false;
 int schedMode = 0;  // 0 오늘 1 내일 2 주간 3 할 일
@@ -1256,7 +1263,6 @@ static bool notionCall(const char* method, const String& path, const String& bod
   }
   String resp = http.getString();
   http.end();
-  board.resync();  // 통신 중 화면이 밀렸을 수 있어 바로 바로잡음
   DeserializationError e = filter ? deserializeJson(out, resp, DeserializationOption::Filter(*filter)) : deserializeJson(out, resp);
   if (e) { err = "응답 해석 실패"; return false; }
   return true;
@@ -1368,7 +1374,7 @@ static bool fetchNotionWeek(String& err) {
     filter["results"][0]["properties"][nsSched.prio]["status"]["name"] = true;
   }
   if (!notionCall("POST", "/v1/databases/" + nsSched.id + "/query", body, doc, &filter, err)) return false;
-  for (int i = 0; i < 7; i++) weekEv[i].clear();
+  for (int i = 0; i < 7; i++) nwTmp[i].clear();
   String day[7];
   for (int i = 0; i < 7; i++) day[i] = ymdOf(d0 + i);
   for (JsonObject pg : doc["results"].as<JsonArray>()) {
@@ -1391,7 +1397,7 @@ static bool fetchNotionWeek(String& err) {
       for (int i = 0; i < 7; i++) {
         if (day[i] < sd || day[i] > ed) continue;
         bool dup = false;
-        for (auto& x : weekEv[i]) if (x.title == title.c_str()) dup = true;
+        for (auto& x : nwTmp[i]) if (x.title == title.c_str()) dup = true;
         if (dup) continue;
         ui::Event e;
         e.title = title.c_str();
@@ -1403,12 +1409,12 @@ static bool fetchNotionWeek(String& err) {
           e.start = st.substring(11, 16).c_str();
           if (en.length() > 15) e.end = en.substring(11, 16).c_str();
         }
-        weekEv[i].push_back(e);
+        nwTmp[i].push_back(e);
       }
     }
   }
   for (int i = 0; i < 7; i++)
-    std::stable_sort(weekEv[i].begin(), weekEv[i].end(), [](const ui::Event& x, const ui::Event& y) {
+    std::stable_sort(nwTmp[i].begin(), nwTmp[i].end(), [](const ui::Event& x, const ui::Event& y) {
       if (x.allDay != y.allDay) return x.allDay;
       return x.start < y.start;
     });
@@ -1453,7 +1459,7 @@ static bool fetchNotionTodo(String& err) {
     filter["results"][0]["properties"][nsTodo.prio]["status"]["name"] = true;
   }
   if (!notionCall("POST", "/v1/databases/" + nsTodo.id + "/query", body, doc, &filter, err)) return false;
-  todoItems.clear();
+  ntTmp.clear();
   for (JsonObject pg : doc["results"].as<JsonArray>()) {
     JsonObject props = pg["properties"];
     ui::TodoItem it;
@@ -1474,7 +1480,7 @@ static bool fetchNotionTodo(String& err) {
       String st = props[nsTodo.date.c_str()]["date"]["start"] | "";
       if (st.length() >= 10) it.due = (st.substring(5, 7).toInt() ? String(st.substring(5, 7).toInt()) + "/" + String(st.substring(8, 10).toInt()) : String("")).c_str();
     }
-    todoItems.push_back(it);
+    ntTmp.push_back(it);
   }
   return true;
 }
@@ -1540,33 +1546,57 @@ static void drawSched(const std::string& msg) {
   }
   presentAll();
 }
+// 노션은 별도 작업(백그라운드)으로 받아서, 받는 동안에도 화면·터치·화면 보정이 멈추지 않게 함
+static void notionTask(void*) {
+  String err;
+  bool ok = njKind == 2 ? fetchNotionWeek(err) : fetchNotionTodo(err);
+  njErr = err;
+  njState = ok ? 2 : 3;
+  vTaskDelete(nullptr);
+}
+static bool njStart(int kind) {
+  if (njState == 1) return false;
+  njKind = kind;
+  njState = 1;
+  if (xTaskCreatePinnedToCore(notionTask, "notion", 24576, nullptr, 1, nullptr, 0) != pdPASS) { njState = 3; njErr = "메모리가 부족해요"; }
+  return true;
+}
+static std::string weekEmptyMsg() {
+  size_t tot = 0;
+  for (int k = 0; k < 7; k++) tot += weekEv[k].size();
+  if (tot) return "";
+  return std::string("이번 주 일정이 없어요\n(노션 연결은 됐어요 · 날짜 속성: ") + nsSched.dates[0].c_str() + (nsSched.dates.size() > 1 ? " 외" : "") + ")";
+}
+static void loadSched();
+// 받기가 끝났으면 결과를 반영 (appLoop에서 계속 불러 줌)
+static void njPoll() {
+  if (njState < 2) return;
+  int st = njState, kind = njKind;
+  njState = 0;
+  if (st == 2) {
+    if (kind == 2) { for (int i = 0; i < 7; i++) weekEv[i].swap(nwTmp[i]); weekOk = true; weekAt = millis(); weekErr = ""; }
+    else { todoItems.swap(ntTmp); todoOk = true; todoAt = millis(); todoErr = ""; }
+  } else {
+    if (kind == 2) { weekErr = njErr; weekErrAt = millis(); } else { todoErr = njErr; todoErrAt = millis(); }
+  }
+  if (app == APP_SCHED) loadSched();
+}
 static void loadSched() {
   int i = schedTomorrow ? 1 : 0;
   if (WiFi.status() != WL_CONNECTED) { drawSched("Wi-Fi에 연결되어 있지 않아요"); return; }
+  if (schedMode == 3 || schedViaNotion()) {
+    bool todo = schedMode == 3;
+    bool ok = todo ? todoOk : weekOk;
+    uint32_t at = todo ? todoAt : weekAt, errAt = todo ? todoErrAt : weekErrAt;
+    bool stale = !ok || millis() - at > (todo ? 30000UL : 60000UL);
+    bool recentErr = errAt && millis() - errAt < 20000UL;
+    if (stale && !recentErr && !(njState == 1 && njKind == (todo ? 3 : 2))) njStart(todo ? 3 : 2);
+    if (ok) { drawSched(todo ? "" : weekEmptyMsg()); return; }  // 묵은 내용이라도 먼저 보여 주고 뒤에서 새로 받음
+    if (recentErr) { drawSched(std::string(todo ? "불러오지 못했어요\n" : "일정을 불러오지 못했어요\n") + (todo ? todoErr : weekErr).c_str()); return; }
+    drawSched(todo ? "할 일을 불러오는 중이에요" : "일정을 불러오는 중이에요");
+    return;
+  }
   String err;
-  if (schedMode == 3) {
-    if (todoOk && millis() - todoAt < 30000UL) { drawSched(""); return; }
-    drawSched("할 일을 불러오는 중이에요");
-    if (fetchNotionTodo(err)) { todoOk = true; todoAt = millis(); drawSched(""); }
-    else { todoOk = false; drawSched(std::string("불러오지 못했어요\n") + err.c_str()); }
-    lastInteract = millis();
-    return;
-  }
-  if (schedViaNotion()) {
-    if (weekOk && millis() - weekAt < 60000UL) { drawSched(""); return; }
-    drawSched("일정을 불러오는 중이에요");
-    if (fetchNotionWeek(err)) {
-      weekOk = true;
-      weekAt = millis();
-      size_t tot = 0;
-      for (int k = 0; k < 7; k++) tot += weekEv[k].size();
-      if (tot == 0) drawSched(std::string("이번 주 일정이 없어요\n(노션 연결은 됐어요 · 날짜 속성: ") + nsSched.dates[0].c_str() + (nsSched.dates.size() > 1 ? " 외" : "") + ")");
-      else drawSched("");
-    }
-    else { weekOk = false; drawSched(std::string("일정을 불러오지 못했어요\n") + err.c_str()); }
-    lastInteract = millis();
-    return;
-  }
   if (cfgCal.length() == 0) { drawSched("달력이 아직 연결되지 않았어요\n설정 메뉴에서 달력 주소를 넣어 주세요"); return; }
   if (schedOk[i] && millis() - schedAt[i] < 60000UL) { drawSched(""); return; }
   drawSched("일정을 불러오는 중이에요");
@@ -2309,7 +2339,7 @@ static void openApp(App a) {
   switch (a) {
     case APP_HOME: drawHome(); break;
     case APP_TIMER: drawTimerFull(); break;
-    case APP_SCHED: schedMode = 0; schedTomorrow = false; schedOk[0] = schedOk[1] = false; weekOk = todoOk = false; loadSched(); break;  // 열 때마다 새로 받음
+    case APP_SCHED: schedMode = 0; schedTomorrow = false; schedOk[0] = schedOk[1] = false; weekErrAt = todoErrAt = 0; loadSched(); break;  // 열 때 묵은 내용을 먼저 보여 주고 뒤에서 새로 받음
     case APP_PICK: drawPickFull(pickLast > 0); break;
     case APP_LINKS: ui::renderLinks(*frame, nowWday(), cfgLinks); presentAll(); break;
     case APP_NEWS: loadNews(); break;
@@ -2417,6 +2447,7 @@ static void appLoop() {
       if (app == APP_TIMER && !tmRunning && !tmDone && millis() - lastInteract > 120000UL) goStart();
       break;
     case APP_SCHED: {
+      njPoll();
       const ui::Btn b = ui::SC_TOGGLE;
       if (home) openApp(APP_HOME);
       else if (tap && ui::hit(b, tx, ty)) { schedNextMode(); loadSched(); }
