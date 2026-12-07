@@ -113,6 +113,15 @@ bool cfgPclkInv = false;             // 화면 신호 반전 (자글거리는 �
 int cfgCount = 25;                   // 학생 수
 std::string cfgMemo, cfgTtab;          // 알림장, 요일별 시간표
 int cfgTtStart = 540, cfgTtCl = 40, cfgTtBk = 10, cfgTtLu = 50;  // 교시 설정(분)
+struct MaItem {
+  int kind = 0;  // 0 label, 1 counter, 2 button, 3 timer, 4 pick
+  std::string text, var;
+  int step = 1, sec = 60;
+  std::vector<std::string> act, list;
+  uint32_t endAt = 0;
+  bool run = false;
+  bool done = false;
+};
 static void clLoadCfg();
 static void clSaveForm();
 std::vector<std::string> cfgNames;   // 학생 이름 (선택)
@@ -2767,15 +2776,6 @@ static const char* const CL_NAMES[] = {"시간표", "알림장", "모둠 뽑기"
 static const char* const CL_SUBS[] = {"카운트다운", "오늘 전달 사항", "모둠 섞기", "모둠 점수판", "AI로 만든 앱"};
 static int clHubN() { return 5; }
 // ---- 내 앱: JSON으로 적은 작은 앱을 실행 (컴파일 없이 설정 페이지에서 넣음) ----
-struct MaItem {
-  int kind = 0;  // 0 label, 1 counter, 2 button, 3 timer, 4 pick
-  std::string text, var;
-  int step = 1, sec = 60;
-  std::vector<std::string> act, list;
-  uint32_t endAt = 0;
-  bool run = false;
-  bool done = false;
-};
 static constexpr int MA_SLOTS = 4;
 static std::string maName;
 static std::vector<MaItem> maItems;
