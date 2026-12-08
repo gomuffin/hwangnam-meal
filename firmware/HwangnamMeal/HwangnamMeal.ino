@@ -124,6 +124,7 @@ struct MaItem {
   bool run = false;
   bool done = false;
 };
+static int cfgRestoredShow = 0;
 static void clLoadCfg();
 static void clSaveForm();
 std::vector<std::string> cfgNames;   // 학생 이름 (선택)
@@ -2442,6 +2443,8 @@ static void handleRoot() {
   doc["wlon"] = String(cfgWxLon, 4);
   doc["inv"] = cfgPclkInv;
   doc["count"] = cfgCount;
+  doc["rst"] = cfgRestoredShow;  // 시작할 때 백업에서 되살린 설정 개수(0이면 설정이 그대로 살아 있었음)
+  doc["rr"] = (int)esp_reset_reason();
   { char tb[8]; snprintf(tb, sizeof tb, "%02d:%02d", cfgTtStart / 60 % 24, cfgTtStart % 60); doc["tst"] = tb; }
   doc["tcl"] = cfgTtCl; doc["tbk"] = cfgTtBk; doc["tlu"] = cfgTtLu;
   doc["ttab"] = cfgTtab; doc["memo"] = cfgMemo;
@@ -3550,7 +3553,7 @@ static void cfgRestoreIfWiped() {
     while (f.available()) js += (char)f.read();
     f.close();
     int n = cfgApply(js);
-    if (n > 0) cfgRestored = n;
+    if (n > 0) { cfgRestored = n; cfgRestoredShow = n; }
   }
   prefs.putBool("hmok", true);
 }

@@ -189,6 +189,7 @@ $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) tab(b.da
 // 값 채우기
 $('ver').textContent = 'v' + C.ver;
 $('iv').textContent = C.ver; $('iw').textContent = C.ssid || '(연결 안 됨)'; $('ia').textContent = C.ip || '-'; $('is').textContent = C.w + ' × ' + C.h;
+if (C.rst > 0) $('cfgmsg').textContent = '♻️ 설치로 지워진 설정 ' + C.rst + '개를 기기 안 백업에서 자동으로 되살렸어요.';
 $('tst').value = C.tst || '09:00'; $('tcl').value = C.tcl; $('tbk').value = C.tbk; $('tlu').value = C.tlu; $('ttab').value = C.ttab || ''; $('memo').value = C.memo || '';
 $('cal').value = C.cal; $('ndb').value = C.nd || ''; if (C.nt) $('ntok').placeholder = '●●●● 저장됨 (비워 두면 유지, - 입력 시 삭제)'; $('news').value = C.news; $('inv').checked = !!C.inv; $('count').value = C.count; $('names').value = C.names;
 for (const id of ['ns', 'ne']) for (let h = 0; h < 24; h++) { const o = document.createElement('option'); o.value = h; o.textContent = h + '시'; $(id).append(o); }
