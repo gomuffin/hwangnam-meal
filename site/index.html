@@ -246,5 +246,35 @@ fetch('manifest-7inch.json',{cache:'no-store'}).then(r=>r.json()).then(m=>{
   document.getElementById('ver').textContent = `펌웨어 v${m.version} · 설치 시간 약 3~5분`;
 }).catch(()=>{document.getElementById('ver').textContent='펌웨어 빌드가 아직 준비되지 않았어요.';});
 </script>
+
+<style>
+#ewtDone{position:fixed;inset:0;z-index:2147483647;display:none;align-items:center;justify-content:center;background:rgba(10,8,24,.55)}
+#ewtDone .box{background:#fff;color:#222;border-radius:22px;padding:26px 28px;max-width:360px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.4);font-family:inherit}
+#ewtDone h3{margin:0 0 8px;font-size:22px}
+#ewtDone p{margin:6px 0 16px;font-size:15px;line-height:1.5;color:#444}
+#ewtDone button{font:inherit;font-weight:700;font-size:17px;padding:12px 34px;border:0;border-radius:14px;background:#ff7eb6;color:#fff;cursor:pointer}
+</style>
+<div id="ewtDone"><div class="box"><h3>✅ 설치가 끝났어요</h3><p>펌웨어는 모두 올라갔어요.<br>USB 케이블을 <b>뺐다가 다시 꽂으면</b> 새 화면이 켜집니다.</p><button type="button" id="ewtDoneBtn">확인</button></div></div>
+<script>
+// 설치 창이 100%에서 멈춰 보여도(보드 재시작 신호 대기) 끝났다는 걸 알려 주는 확인 버튼
+(function () {
+  var seen = 0, shown = false, ov = document.getElementById('ewtDone');
+  function dlg() { return document.querySelector('ewt-install-dialog'); }
+  function txt(d) { try { return (d.shadowRoot ? d.shadowRoot.textContent : '') || ''; } catch (e) { return ''; } }
+  function close() {
+    ov.style.display = 'none';
+    var d = dlg(); if (d) { try { d.close ? d.close() : d.remove(); } catch (e) {} if (dlg()) d.remove(); }
+    shown = false; seen = 0;
+  }
+  document.getElementById('ewtDoneBtn').onclick = close;
+  setInterval(function () {
+    var d = dlg();
+    if (!d) { ov.style.display = 'none'; shown = false; seen = 0; return; }
+    var t = txt(d);
+    if (/100%/.test(t) || /Installation complete|All done/i.test(t)) { seen++; } else { seen = 0; }
+    if (!shown && seen >= 3) { shown = true; ov.style.display = 'flex'; }
+  }, 700);
+})();
+</script>
 </body>
 </html>

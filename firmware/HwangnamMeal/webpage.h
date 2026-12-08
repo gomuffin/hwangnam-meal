@@ -145,6 +145,10 @@ static const char PAGE_FORM[] = R"HTML(<header class="top"><div class="brand"><b
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" id="asave">이 칸에 저장</button><button type="button" id="aex1">예제: 투표</button><button type="button" id="aex2">예제: 당번 뽑기</button><button type="button" id="aex3">예제: 활동 타이머</button></div>
 <div class="hint" id="amsg" style="margin-top:8px"></div>
 <p class="hint">만들 수 있는 부품: <b>label</b>(글) · <b>counter</b>(숫자 +/−) · <b>button</b>(눌러서 do 실행: add/sub/set/reset) · <b>timer</b>(sec초) · <b>pick</b>(list에서 무작위). 글자 안의 {변수이름}과 {time}은 값으로 바뀝니다.</p></div>
+<div class="card"><h2>💾 설정 백업</h2>
+<p class="hint">Wi-Fi·노션 키·시간표·내 앱 등 모든 설정은 기기 안에 사본으로도 저장되어, 펌웨어를 설치한 뒤에도 자동으로 되살아납니다. 그래도 안전하게 <b>파일로 보관</b>해 두세요. (노션 키가 들어 있으니 다른 사람에게 주지 마세요.)</p>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" id="cfgdl">백업 파일 내려받기</button><button type="button" id="cfgup">백업 파일 불러오기</button><input type="file" id="cfgfile" accept=".json,application/json" style="display:none"></div>
+<div class="hint" id="cfgmsg" style="margin-top:8px"></div></div>
 <div class="card"><h2>🔗 바로가기 (최대 6개)</h2>
 <p class="hint">버튼 이름과 주소를 넣으세요. 디스플레이에서 누르면 USB로 연결된 PC에서 열리고 QR 코드도 표시됩니다.</p>
 <div id="links"></div></div>
@@ -314,6 +318,19 @@ $('asave').onclick = async () => {
     const r = await (await fetch('/appsave' + q, {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'}, body: new URLSearchParams({slot: $('aslot').value, json: $('ajson').value})})).json();
     $('amsg').textContent = (r.ok ? '✅ ' : '⚠️ ') + r.msg;
   } catch (e) { $('amsg').textContent = '⚠️ 기기에 연결되지 않았어요'; }
+};
+
+// 설정 백업
+$('cfgdl').onclick = () => { location.href = '/cfgexport' + q; };
+$('cfgup').onclick = () => $('cfgfile').click();
+$('cfgfile').onchange = async () => {
+  const f = $('cfgfile').files[0]; if (!f) return;
+  if (!confirm('백업 파일로 설정을 덮어쓰고 기기를 다시 시작할까요?')) return;
+  $('cfgmsg').textContent = '불러오는 중…';
+  try {
+    const r = await (await fetch('/cfgimport' + q, {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'}, body: new URLSearchParams({json: await f.text()})})).json();
+    $('cfgmsg').textContent = (r.ok ? '✅ ' : '⚠️ ') + r.msg;
+  } catch (e) { $('cfgmsg').textContent = '⚠️ 기기에 연결되지 않았어요(다시 시작 중일 수 있어요)'; }
 };
 $('delall').onclick = async () => { if (confirm('저장된 사진을 모두 지울까요?')) { await fetch('/pdelall' + q, {method: 'POST'}); list(); } };
 list();

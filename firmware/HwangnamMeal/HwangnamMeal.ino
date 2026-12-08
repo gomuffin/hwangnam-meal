@@ -14,6 +14,8 @@
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <Preferences.h>
+#include <nvs.h>
+#include <nvs_flash.h>
 #include <ArduinoJson.h>
 #include <time.h>
 #include "board.h"
@@ -3477,9 +3479,114 @@ static void remotePoll() {
 }
 
 // ---------------- setup / loop ----------------
+// ---------------- 설정 백업/복원 ----------------
+// 설정(Wi-Fi, 노션 키, 시간표 등)은 NVS에 있음. 설치 중 NVS가 지워지는 일이 생겨도
+// 데이터 영역(LittleFS)에 사본을 두었다가 되살리고, 설정 페이지에서 파일로도 내려받을 수 있음.
+static std::string cfgDump() {
+  JsonDocument doc;
+  JsonArray arr = doc.to<JsonArray>();
+  nvs_iterator_t it = nullptr;
+  esp_err_t r = nvs_entry_find("nvs", "meal", NVS_TYPE_ANY, &it);
+  while (r == ESP_OK && it) {
+    nvs_entry_info_t in;
+    nvs_entry_info(it, &in);
+    std::string k = in.key;
+    if (k != "hmok") {
+      JsonObject o = arr.add<JsonObject>();
+      o["k"] = k;
+      bool ok = true;
+      if (in.type == NVS_TYPE_STR) { o["t"] = "s"; o["v"] = std::string(prefs.getString(in.key, "").c_str()); }
+      else if (in.type == NVS_TYPE_U8) { o["t"] = "b"; o["v"] = (int)prefs.getUChar(in.key, 0); }
+      else if (in.type == NVS_TYPE_I32) { o["t"] = "i"; o["v"] = prefs.getInt(in.key, 0); }
+      else if (in.type == NVS_TYPE_U32) { o["t"] = "u"; o["v"] = (uint32_t)prefs.getUInt(in.key, 0); }
+      else if (in.type == NVS_TYPE_BLOB) {
+        size_t n = prefs.getBytesLength(in.key);
+        uint8_t b[64];
+        if (n > 0 && n <= sizeof b && prefs.getBytes(in.key, b, n) == n) {
+          std::string hx;
+          char t[3];
+          for (size_t i = 0; i < n; i++) { snprintf(t, sizeof t, "%02x", b[i]); hx += t; }
+          o["t"] = "x";
+          o["v"] = hx;
+        } else ok = false;
+      } else ok = false;
+      if (!ok) arr.remove(arr.size() - 1);
+    }
+    r = nvs_entry_next(&it);
+  }
+  if (it) nvs_release_iterator(it);
+  std::string out;
+  serializeJson(doc, out);
+  return out;
+}
+static int cfgApply(const std::string& js) {
+  JsonDocument doc;
+  if (deserializeJson(doc, js) || !doc.is<JsonArray>()) return -1;
+  int n = 0;
+  for (JsonObject o : doc.as<JsonArray>()) {
+    std::string k = o["k"] | "", t = o["t"] | "";
+    if (k.empty() || k.size() > 15 || t.empty()) continue;
+    if (t == "s") prefs.putString(k.c_str(), (o["v"] | ""));
+    else if (t == "b") prefs.putUChar(k.c_str(), (uint8_t)(o["v"] | 0));
+    else if (t == "i") prefs.putInt(k.c_str(), o["v"] | 0);
+    else if (t == "u") prefs.putUInt(k.c_str(), o["v"] | 0u);
+    else if (t == "x") {
+      std::string hx = o["v"] | "";
+      uint8_t b[64];
+      size_t m = 0;
+      for (size_t i = 0; i + 1 < hx.size() && m < sizeof b; i += 2) b[m++] = (uint8_t)strtol(hx.substr(i, 2).c_str(), nullptr, 16);
+      if (m) prefs.putBytes(k.c_str(), b, m);
+    } else continue;
+    n++;
+  }
+  return n;
+}
+static int cfgRestored = 0;
+static void cfgRestoreIfWiped() {
+  if (prefs.isKey("hmok")) return;  // 이미 한 번 시작한 적 있는 기기: 설정이 살아 있음
+  if (frMount() && LittleFS.exists("/cfg.json")) {
+    File f = LittleFS.open("/cfg.json", "r");
+    std::string js;
+    while (f.available()) js += (char)f.read();
+    f.close();
+    int n = cfgApply(js);
+    if (n > 0) cfgRestored = n;
+  }
+  prefs.putBool("hmok", true);
+}
+static std::string cfgLastBackup;
+static uint32_t cfgBakAt = 0;
+static void cfgBackupTick() {
+  if (millis() < 20000UL) return;
+  if (cfgBakAt && millis() - cfgBakAt < 60000UL) return;
+  cfgBakAt = millis() | 1;
+  if (!frMount()) return;
+  std::string d = cfgDump();
+  if (d.size() < 10 || d == cfgLastBackup) return;
+  File f = LittleFS.open("/cfg.json", "w");
+  if (!f) return;
+  f.write((const uint8_t*)d.data(), d.size());
+  f.close();
+  cfgLastBackup = d;
+}
+static void handleCfgExport() {
+  if (server.arg("pin") != setPin) { server.send(403, "text/plain", ""); return; }
+  server.sendHeader("Content-Disposition", "attachment; filename=hwangnam-settings.json");
+  server.send(200, "application/json; charset=utf-8", cfgDump().c_str());
+}
+static void handleCfgImport() {
+  if (server.arg("pin") != setPin) { server.send(403, "application/json", "{\"ok\":false,\"msg\":\"PIN이 달라요\"}"); return; }
+  int n = cfgApply(std::string(server.arg("json").c_str()));
+  if (n < 0) { server.send(200, "application/json", "{\"ok\":false,\"msg\":\"백업 파일 형식이 맞지 않아요\"}"); return; }
+  server.send(200, "application/json", "{\"ok\":true,\"msg\":\"불러왔어요. 기기가 다시 시작됩니다\"}");
+  delay(600);
+  ESP.restart();
+}
+
 void setup() {
   Serial.begin(115200);
   prefs.begin("meal", false);
+  cfgRestoreIfWiped();
   cfgPclkInv = prefs.getBool("pclkinv", false);
   bool panelOk = board.begin(cfgPclkInv);
 
@@ -3517,6 +3624,8 @@ void setup() {
   server.on("/pup", HTTP_POST, handlePhotoUploadDone, handlePhotoUpload);
   server.on("/fsave", HTTP_POST, handleFrameSave);
   server.on("/appsave", HTTP_POST, handleAppSave);
+  server.on("/cfgexport", HTTP_GET, handleCfgExport);
+  server.on("/cfgimport", HTTP_POST, handleCfgImport);
   server.on("/appget", HTTP_GET, handleAppGet);
   wifiSsid = prefs.getString("ssid", FALLBACK_SSID);
   wifiPass = prefs.getString("pass", FALLBACK_PASS);
@@ -3542,6 +3651,7 @@ void loop() {
   pumpImprov();
   remotePoll();
   wifiKeeper();
+  cfgBackupTick();
   static uint32_t lastResync = 0;
   // 화면 신호 재시작은 순간적으로 화면이 깜빡이므로 자주 하지 않음:
   // 네트워크 작업(Wi-Fi 변화, 노션 받기)이 끝난 뒤 한 번, 그 밖에는 가끔만 바로잡음
