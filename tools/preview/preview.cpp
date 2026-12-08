@@ -80,6 +80,11 @@ int main(int argc, char** argv) {
 
   // ---- 메뉴와 앱 화면
   ui::renderMenu(s, 1, "12월 7일 월요일", 11, 52); dump(s, out + "/home.rgb");
+  for (int st = 4; st < ui::CKS_COUNT; st++) {
+    ui::renderClockStyleBase(s, st, 2, 20795);
+    ui::drawClockStyle(s, st, 2, true, 15, 27, 33, "12월 8일 화요일", 20795);
+    dump(s, out + "/ck" + std::to_string(st) + ".rgb");
+  }
   {
     const char* cn[] = {"시간표", "알림장", "모둠 뽑기", "칭찬 스티커"};
     const char* cs[] = {"카운트다운", "오늘 전달 사항", "모둠 섞기", "모둠 점수판"};

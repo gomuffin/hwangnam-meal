@@ -58,17 +58,27 @@ inline void detectByteOrder(Spr& s) {
 
 // ============================================================ 테마
 struct Theme { uint32_t top, bottom, glowA, glowB, accent, accent2; };
+inline int& themeSel() { static int v = -1; return v; }  // -1: 요일마다 자동, 0~11: 고정 테마
+inline int& decoSel() { static int v = 1; return v; }     // 0 없음, 1 하트·거품, 2 별빛
+static constexpr int THEME_N = 12;
 inline const Theme& themeFor(int wday) {
-  static const Theme T[7] = {
-    {0x9A86F5, 0x5A47B0, 0xFFB8F2, 0x86E4FF, 0xFFE0F7, 0xFFF3B0},  // 일 라벤더
-    {0xFF86B5, 0xC24A8C, 0xFFE3A8, 0xFFA3DB, 0xFFF1C8, 0xFFF8DC},  // 월 딸기우유
-    {0xFFA573, 0xD0594A, 0xFFE8A6, 0xFF8FB5, 0xFFF2BE, 0xFFFBD6},  // 화 복숭아
-    {0x4AD6BA, 0x2A8C9B, 0xD2FFE6, 0xA3EAFF, 0xEBFFD3, 0xFFFFDA},  // 수 민트
-    {0x6DBBFF, 0x5069D2, 0xC4F2FF, 0xDEC0FF, 0xFFF5BE, 0xE6FAFF},  // 목 하늘
-    {0xBC84FF, 0x8445BE, 0xFFA3E6, 0xA3DEFF, 0xFFE3F8, 0xFFF2B0},  // 금 포도
-    {0xFFB04A, 0xD06475, 0xFFF2A8, 0xFFA3D0, 0xFFFBD6, 0xFFFFE6},  // 토 레모네이드
+  static const Theme T[THEME_N] = {
+    {0x9A86F5, 0x5A47B0, 0xFFB8F2, 0x86E4FF, 0xFFE0F7, 0xFFF3B0},  // 0 일 라벤더
+    {0xFF86B5, 0xC24A8C, 0xFFE3A8, 0xFFA3DB, 0xFFF1C8, 0xFFF8DC},  // 1 월 딸기우유
+    {0xFFA573, 0xD0594A, 0xFFE8A6, 0xFF8FB5, 0xFFF2BE, 0xFFFBD6},  // 2 화 복숭아
+    {0x4AD6BA, 0x2A8C9B, 0xD2FFE6, 0xA3EAFF, 0xEBFFD3, 0xFFFFDA},  // 3 수 민트
+    {0x6DBBFF, 0x5069D2, 0xC4F2FF, 0xDEC0FF, 0xFFF5BE, 0xE6FAFF},  // 4 목 하늘
+    {0xBC84FF, 0x8445BE, 0xFFA3E6, 0xA3DEFF, 0xFFE3F8, 0xFFF2B0},  // 5 금 포도
+    {0xFFB04A, 0xD06475, 0xFFF2A8, 0xFFA3D0, 0xFFFBD6, 0xFFFFE6},  // 6 토 레모네이드
+    {0x1B2A6B, 0x070B24, 0x5B6CFF, 0xB06BFF, 0x8EA2FF, 0xD6C2FF},  // 7 밤하늘
+    {0x3FA56B, 0x14503C, 0xA8F0B8, 0xE0F77A, 0xEAFFD0, 0xF7FFDC},  // 8 숲속
+    {0xD1966F, 0x7A4334, 0xFFDDB0, 0xF7B3C2, 0xFFF3DE, 0xFFF9EC},  // 9 초코우유
+    {0x7B8396, 0x2F3342, 0xD0D8E8, 0xA2ADC6, 0xFFFFFF, 0xEAF0FA},  // 10 회색
+    {0x25A0D8, 0x0F4F96, 0xA3F2FF, 0x86CDFF, 0xFFF4B8, 0xDBF8FF},  // 11 바다
   };
-  return T[(wday % 7 + 7) % 7];
+  int i = themeSel();
+  if (i < 0 || i >= THEME_N) i = ((wday % 7) + 7) % 7;
+  return T[i];
 }
 
 // ============================================================ 폰트
@@ -263,6 +273,18 @@ inline void drawBackground(Spr& s, const Theme& th, uint32_t seed) {
       b[y * W + x] = pack(R, G, Bb);
     }
   }
+  const int deco = decoSel();
+  if (deco == 2) {  // 반짝이는 별
+    uint32_t st2 = seed * 2654435761u + 12345u;
+    auto rnd2 = [&]() { st2 = st2 * 1664525u + 1013904223u; return st2 >> 8; };
+    for (int i = 0; i < 46; i++) {
+      int x = (int)(rnd2() % W), y = (int)(rnd2() % H);
+      int a = 60 + (int)(rnd2() % 150);
+      if (rnd2() % 7 == 0) glow(s, x, y, 5.5f, WHITE, a / 2);
+      blendPx(b[y * W + x], 255, 255, 255, a);
+    }
+  }
+  if (deco != 1) return;
   // 귀여운 장식: 몽글몽글 거품, 하트, 반짝이
   uint32_t st = seed * 2654435761u + 12345u;
   auto rnd = [&]() { st = st * 1664525u + 1013904223u; return st >> 8; };

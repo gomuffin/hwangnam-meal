@@ -9,7 +9,7 @@ class Board {
   const char* name() const { return "Hwangnam Meal Display 7"; }
   bool touchFound = false;
 
-  bool begin(bool pclkInvert) {
+  bool begin(bool pclkInvert, uint32_t = 0) {
     Wire.begin(8, 9, 400000);
     // CH422G: IO0~7을 출력 모드로
     Wire.beginTransmission(0x24);

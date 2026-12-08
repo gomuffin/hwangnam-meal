@@ -149,6 +149,11 @@ static const char PAGE_FORM[] = R"HTML(<header class="top"><div class="brand"><b
 <p class="hint">Wi-Fi·노션 키·시간표·내 앱 등 모든 설정은 기기 안에 사본으로도 저장되어, 펌웨어를 설치한 뒤에도 자동으로 되살아납니다. 그래도 안전하게 <b>파일로 보관</b>해 두세요. (노션 키가 들어 있으니 다른 사람에게 주지 마세요.)</p>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" id="cfgdl">백업 파일 내려받기</button><button type="button" id="cfgup">백업 파일 불러오기</button><input type="file" id="cfgfile" accept=".json,application/json" style="display:none"></div>
 <div class="hint" id="cfgmsg" style="margin-top:8px"></div></div>
+<div class="card"><h2>🎨 화면 꾸미기</h2>
+<div class="f" style="margin-top:8px"><span class="l">배경 색</span><div id="sws" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px"></div></div>
+<div class="f"><span class="l">배경 장식</span><select name="deco" id="deco"><option value="1">하트 · 거품 · 반짝이</option><option value="2">별빛</option><option value="0">없음</option></select></div>
+<div class="f"><span class="l">시계 모양 (시계 화면을 눌러도 바뀝니다)</span><select name="clk" id="clk"><option value="0">꽉 찬 숫자</option><option value="1">마법 천문 시계</option><option value="2">하이테크</option><option value="3">바늘 시계</option><option value="4">플립 시계</option><option value="5">네온 7세그먼트</option><option value="6">한글 말하는 시계</option><option value="7">달력 카드</option></select></div>
+<div class="f" id="pclkbox"><span class="l">화면 떨림 조절 (4인치) — 숫자가 클수록 덜 깜빡이지만 줄이 깨지면 낮춰 주세요. 바꾸면 기기가 다시 시작됩니다.</span><select name="pclk" id="pclk"><option value="8">8 (가장 안정, 기본)</option><option value="10">10</option><option value="12">12</option><option value="14">14</option><option value="16">16 (가장 부드러움)</option></select></div></div>
 <div class="card"><h2>🔗 바로가기 (최대 6개)</h2>
 <p class="hint">버튼 이름과 주소를 넣으세요. 디스플레이에서 누르면 USB로 연결된 PC에서 열리고 QR 코드도 표시됩니다.</p>
 <div id="links"></div></div>
@@ -333,6 +338,26 @@ $('cfgfile').onchange = async () => {
     $('cfgmsg').textContent = (r.ok ? '✅ ' : '⚠️ ') + r.msg;
   } catch (e) { $('cfgmsg').textContent = '⚠️ 기기에 연결되지 않았어요(다시 시작 중일 수 있어요)'; }
 };
+
+// 화면 꾸미기
+(function () {
+  const SW = [[-1, '요일마다 자동', '#ff86b5', '#6dbbff'], [1, '딸기우유', '#ff86b5', '#c24a8c'], [2, '복숭아', '#ffa573', '#d0594a'], [3, '민트', '#4ad6ba', '#2a8c9b'], [4, '하늘', '#6dbbff', '#5069d2'], [5, '포도', '#bc84ff', '#8445be'], [6, '레모네이드', '#ffb04a', '#d06475'], [0, '라벤더', '#9a86f5', '#5a47b0'], [8, '숲속', '#3fa56b', '#14503c'], [9, '초코우유', '#d1966f', '#7a4334'], [11, '바다', '#25a0d8', '#0f4f96'], [10, '회색', '#7b8396', '#2f3342'], [7, '밤하늘', '#1b2a6b', '#070b24']];
+  const box = $('sws');
+  SW.forEach(([v, n, a, b]) => {
+    const l = document.createElement('label');
+    l.style.cssText = 'cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;width:64px';
+    l.innerHTML = '<input type="radio" name="thm" value="' + v + '" style="display:none"><span style="width:52px;height:52px;border-radius:50%;background:linear-gradient(160deg,' + a + ',' + b + ');border:3px solid transparent;display:block"></span>' + n;
+    box.appendChild(l);
+  });
+  function mark() { box.querySelectorAll('label').forEach(l => { const r = l.querySelector('input'); l.querySelector('span').style.borderColor = r.checked ? '#fff' : 'transparent'; l.querySelector('span').style.boxShadow = r.checked ? '0 0 0 2px #ff86b5' : 'none'; }); }
+  box.onchange = mark;
+  const t = (C.thm === undefined ? -1 : C.thm);
+  (box.querySelector('input[value="' + t + '"]') || box.querySelector('input')).checked = true; mark();
+  $('deco').value = C.deco === undefined ? 1 : C.deco;
+  $('clk').value = C.clk || 0;
+  $('pclk').value = C.pclk || 8;
+  if (!C.sq) $('pclkbox').style.display = 'none';
+})();
 $('delall').onclick = async () => { if (confirm('저장된 사진을 모두 지울까요?')) { await fetch('/pdelall' + q, {method: 'POST'}); list(); } };
 list();
 if (location.hash.length > 1 && document.getElementById('s-' + location.hash.slice(1))) tab(location.hash.slice(1));

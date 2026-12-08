@@ -111,6 +111,7 @@ int wxPage = 0;
 String cfgNews;                      // 뉴스 RSS 주소
 static const char* DEFAULT_NEWS = "https://www.yna.co.kr/rss/news.xml";                        // 본문을 읽을 수 있는 언론사 RSS
 static const char* GOOGLE_NEWS = "https://news.google.com/rss?hl=ko&gl=KR&ceid=KR:ko";          // 예비 (제목만)
+int cfgPclkMHz = 8;                    // 4인치 화면 클럭(MHz). 높으면 덜 깜빡이지만 줄이 깨질 수 있음
 bool cfgPclkInv = false;             // 화면 신호 반전 (자글거리는 점이 보일 때)
 int cfgCount = 25;                   // 학생 수
 std::string cfgMemo, cfgTtab;          // 알림장, 요일별 시간표
@@ -1081,6 +1082,8 @@ static void pickReset() {
 static void loadConfig() {
   loadFrameCfg();
   clLoadCfg();
+  ui::themeSel() = prefs.getInt("thm", -1);
+  ui::decoSel() = prefs.getInt("deco", 1);
   cfgWxName = prefs.getString("wname", "경주");
   if (cfgWxName.length() == 0) cfgWxName = "경주";
   cfgWxLat = prefs.getFloat("wlat", 35.8562f);
@@ -2443,6 +2446,11 @@ static void handleRoot() {
   doc["wlon"] = String(cfgWxLon, 4);
   doc["inv"] = cfgPclkInv;
   doc["count"] = cfgCount;
+  doc["thm"] = ui::themeSel();
+  doc["deco"] = ui::decoSel();
+  doc["clk"] = prefs.getInt("clk", 0);
+  doc["pclk"] = cfgPclkMHz;
+  doc["sq"] = (Board::W == 480);
   doc["rst"] = cfgRestoredShow;  // 시작할 때 백업에서 되살린 설정 개수(0이면 설정이 그대로 살아 있었음)
   doc["rr"] = (int)esp_reset_reason();
   { char tb[8]; snprintf(tb, sizeof tb, "%02d:%02d", cfgTtStart / 60 % 24, cfgTtStart % 60); doc["tst"] = tb; }
@@ -2522,6 +2530,14 @@ static void handleSave() {
   bool inv = server.hasArg("inv");
   bool invChanged = inv != cfgPclkInv;
   if (invChanged) { prefs.putBool("pclkinv", inv); cfgPclkInv = inv; }
+  bool pclkChanged = false;
+  if (server.hasArg("thm")) { int v = server.arg("thm").toInt(); if (v >= -1 && v < ui::THEME_N) prefs.putInt("thm", v); }
+  if (server.hasArg("deco")) { int v = server.arg("deco").toInt(); if (v >= 0 && v <= 2) prefs.putInt("deco", v); }
+  if (server.hasArg("clk")) { int v = server.arg("clk").toInt(); if (v >= 0 && v < ui::CKS_COUNT) prefs.putInt("clk", v); }
+  if (server.hasArg("pclk")) {
+    int v = server.arg("pclk").toInt();
+    if (v >= 6 && v <= 20 && v != cfgPclkMHz) { prefs.putInt("pclk", v); cfgPclkMHz = v; pclkChanged = true; }
+  }
   prefs.putInt("count", count);
   prefs.putString("names", names.c_str());
   prefs.putString("links", links.c_str());
@@ -2531,8 +2547,8 @@ static void handleSave() {
   pickReset();
   schedOk[0] = schedOk[1] = false;
   weekOk = todoOk = false;
-  server.send(200, "text/plain", invChanged ? "RESTART" : "OK");
-  if (invChanged) {  // 화면 신호 설정은 다시 켜야 적용됨
+  server.send(200, "text/plain", (invChanged || pclkChanged) ? "RESTART" : "OK");
+  if (invChanged || pclkChanged) {  // 화면 신호 설정은 다시 켜야 적용됨
     delay(800);
     ESP.restart();
   }
@@ -3591,7 +3607,9 @@ void setup() {
   prefs.begin("meal", false);
   cfgRestoreIfWiped();
   cfgPclkInv = prefs.getBool("pclkinv", false);
-  bool panelOk = board.begin(cfgPclkInv);
+  cfgPclkMHz = prefs.getInt("pclk", 8);
+  if (cfgPclkMHz < 6 || cfgPclkMHz > 20) cfgPclkMHz = 8;
+  bool panelOk = board.begin(cfgPclkInv, (uint32_t)cfgPclkMHz * 1000000UL);
 
   frame = newSprite();
   base = newSprite();

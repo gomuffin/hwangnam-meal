@@ -10,7 +10,7 @@ class Board {
   const char* name() const { return "Hwangnam Meal Display 4"; }
   bool touchFound = false;
 
-  bool begin(bool pclkInvert) {
+  bool begin(bool pclkInvert, uint32_t pclkHz = 8000000) {
     pinMode(PIN_BL, OUTPUT);
     analogWriteFrequency(PIN_BL, 20000);  // 밝기 조절(PWM) 소리가 화면 주기와 겹쳐 떨려 보이지 않게 높임
     digitalWrite(PIN_BL, LOW);
@@ -21,7 +21,7 @@ class Board {
     //   기본 순서: B0..B4(4,5,6,7,15) G0..G5(8,20,3,46,9,10) R0..R4(11,12,13,14,0) → 8개씩 맞바꿔 넘김
     static const int PINS[16] = {46, 9, 10, 11, 12, 13, 14, 0, 4, 5, 6, 7, 15, 8, 20, 3};
     // 화소 클럭을 낮춰 PSRAM에서 화면 데이터를 읽어 올 여유를 둠 (높으면 가로 줄이 깨지거나 그림이 밀림)
-    RgbTiming t = {8000000, 8, 50, 10, 8, 20, 10, pclkInvert};
+    RgbTiming t = {pclkHz, 8, 50, 10, 8, 20, 10, pclkInvert};
     return panel_.begin(W, H, t, 16, 17, 18, 21, PINS, 40);
   }
   void setBrightness(uint8_t v) { analogWrite(PIN_BL, v); }

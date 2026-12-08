@@ -1,12 +1,12 @@
-// 시계 모양 4가지 — 시계 화면을 누르면 차례로 바뀝니다.
-//   꽉 찬 숫자 시계 / 마법 천문 시계 / 하이테크 시계 / 바늘 시계
+// 시계 모양 8가지 — 시계 화면을 누르면 차례로 바뀌고, 설정 페이지에서도 고를 수 있습니다.
+//   꽉 찬 숫자 / 마법 천문 / 하이테크 / 바늘 / 플립 / 네온 7세그먼트 / 한글 말하는 시계 / 달력 카드
 // 모두 이 프로젝트를 위해 새로 그린 디자인입니다.
 #pragma once
 #include "apps.h"
 
 namespace ui {
 
-enum ClockStyle { CKS_DIGITAL, CKS_MAGIC, CKS_HUD, CKS_ANALOG, CKS_COUNT };
+enum ClockStyle { CKS_DIGITAL, CKS_MAGIC, CKS_HUD, CKS_ANALOG, CKS_FLIP, CKS_NEON, CKS_HANGUL, CKS_CAL, CKS_COUNT };
 
 inline const uint8_t* bigFont() { return WIDE ? FONT_BIG7 : FONT_BIG4; }
 
@@ -64,8 +64,79 @@ inline void cornerBrackets(Spr& s, uint32_t c, int m, int len) {
   s.drawWideLine(x1, y1, x1 - len, y1, 1.2f, c); s.drawWideLine(x1, y1, x1, y1 - len, 1.2f, c);
 }
 
+
+// ---------------- 새 시계용 도우미 ----------------
+inline void civilFromDays(int z, int& y, int& m, int& d) {
+  z += 719468;
+  int era = (z >= 0 ? z : z - 146096) / 146097;
+  unsigned doe = (unsigned)(z - era * 146097);
+  unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  y = (int)yoe + era * 400;
+  unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  unsigned mp = (5 * doy + 2) / 153;
+  d = (int)(doy - (153 * mp + 2) / 5 + 1);
+  m = (int)(mp < 10 ? mp + 3 : mp - 9);
+  y += (m <= 2);
+}
+inline std::string weekdayName(int days) {
+  static const char* W7[7] = {"일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"};
+  return W7[((days + 4) % 7 + 7) % 7];
+}
+static const Theme TH_NEON = {0x1A0836, 0x030108, 0xFF2BD6, 0x2BD8FF, 0xFF5CE0, 0x6CEBFF};
+// 7세그먼트: 비트 a b c d e f g
+static const uint8_t SEG7[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
+inline void seg7(Spr& s, int x, int y, int w, int h, int t, int digit, uint32_t on, uint32_t off, bool lit) {
+  const int hh = h / 2;
+  struct R { int x, y, w, h; };
+  const R sg[7] = {
+    {x + t, y, w - 2 * t, t},                 // a
+    {x + w - t, y + t, t, hh - t - t / 2},    // b
+    {x + w - t, y + hh + t / 2, t, hh - t - t / 2},  // c
+    {x + t, y + h - t, w - 2 * t, t},         // d
+    {x, y + hh + t / 2, t, hh - t - t / 2},   // e
+    {x, y + t, t, hh - t - t / 2},            // f
+    {x + t, y + hh - t / 2, w - 2 * t, t},    // g
+  };
+  uint8_t m = (digit >= 0 && digit <= 9 && lit) ? SEG7[digit] : 0;
+  for (int i = 0; i < 7; i++) {
+    bool isOn = (m >> i) & 1;
+    if (isOn) {
+      blendRoundRect(s, sg[i].x - 5, sg[i].y - 5, sg[i].w + 10, sg[i].h + 10, t / 2 + 4, on, 46, 46);
+      s.fillSmoothRoundRect(sg[i].x, sg[i].y, sg[i].w, sg[i].h, t / 2, on);
+    } else {
+      blendRoundRect(s, sg[i].x, sg[i].y, sg[i].w, sg[i].h, t / 2, off, 30, 30);
+    }
+  }
+}
+inline float digitScale(Spr& s, const uint8_t* f, int maxW, int maxH) {
+  int w = textW(s, f, "0");
+  if (w < 1) return 1.f;
+  float sc = (float)maxW / (float)w;
+  return sc > 1.5f ? 1.5f : sc;
+}
+inline std::string hangulHour(int h12) {
+  static const char* H[12] = {"열두", "한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열", "열한"};
+  return std::string(H[h12 % 12]) + " 시";
+}
+inline std::string hangulMinute(int m) {
+  static const char* TENS[6] = {"", "십", "이십", "삼십", "사십", "오십"};
+  static const char* ONES[10] = {"", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"};
+  if (m == 0) return "정각";
+  return std::string(TENS[(m / 10) % 6]) + ONES[m % 10] + " 분";
+}
+
 // ============================================================ 바탕 (모양이 바뀔 때 한 번)
 inline void renderClockStyleBase(Spr& s, int style, int wday, int days) {
+  if (style == CKS_FLIP || style == CKS_CAL || style == CKS_HANGUL) {
+    drawBackground(s, themeFor(wday), 7500u + style);
+    homeButton(s);
+    return;
+  }
+  if (style == CKS_NEON) {
+    drawBackground(s, TH_NEON, 7600u);
+    homeButton(s);
+    return;
+  }
   if (style == CKS_ANALOG) { renderClockBase(s, wday); return; }
   if (style == CKS_DIGITAL) {
     drawBackground(s, themeFor(wday), 7474u);
@@ -156,6 +227,110 @@ inline void drawClockStyle(Spr& s, int style, int wday, bool valid, int hh, int 
     blendRoundRect(s, bx, by, bw, 10, 5, WHITE, 46, 46);
     int fw = valid ? (bw * (ss + 1)) / 60 : 0;
     if (fw >= 10) s.fillSmoothRoundRect(bx, by, fw, 10, 5, th.accent2);
+    return;
+  }
+
+  if (style == CKS_FLIP) {
+    const Theme& th = themeFor(wday);
+    const uint8_t* f = bigFont();
+    const int h12 = valid ? ((hh % 12) == 0 ? 12 : hh % 12) : 0;
+    const char dg[4] = {(char)('0' + h12 / 10), (char)('0' + h12 % 10), (char)('0' + mm / 10 % 10), (char)('0' + mm % 10)};
+    const int cw = WIDE ? 150 : 98, ch = WIDE ? 250 : 190, gap = WIDE ? 14 : 8, colon = WIDE ? 56 : 30;
+    const int total = cw * 4 + gap * 2 + colon;
+    int x0 = (W - total) / 2;
+    const int cy = WIDE ? 206 : 190;
+    const int top = cy - ch / 2;
+    float sc = digitScale(s, f, cw * 78 / 100, ch);
+    for (int k = 0; k < 4; k++) {
+      int x = x0 + (k < 2 ? k * (cw + gap) : cw * 2 + gap + colon + (k - 2) * (cw + gap));
+      s.fillSmoothRoundRect(x, top, cw, ch, 16, (uint32_t)0x1D1B26);
+      blendRoundRect(s, x, top, cw, ch / 2, 16, WHITE, 26, 8);
+      if (valid) {
+        char t[2] = {dg[k], 0};
+        text(s, f, t, x + cw / 2, cy, WHITE, TD::middle_center, sc);
+      } else text(s, f, "-", x + cw / 2, cy, WHITE, TD::middle_center, sc);
+      s.fillRect(x, cy - 2, cw, 4, (uint32_t)0x08070C);          // 가운데 접히는 선
+      s.fillSmoothCircle(x + 6, cy, 4, (uint32_t)0x08070C);
+      s.fillSmoothCircle(x + cw - 6, cy, 4, (uint32_t)0x08070C);
+    }
+    const int dx = x0 + cw * 2 + gap + colon / 2;
+    const uint32_t dc = (ss & 1) ? WHITE : mix(WHITE, th.bottom, 0.5f);
+    s.fillSmoothCircle(dx, cy - ch / 10, WIDE ? 8 : 6, dc);
+    s.fillSmoothCircle(dx, cy + ch / 10, WIDE ? 8 : 6, dc);
+    text(s, FONT_HEAD, valid ? (hh < 12 ? "오전" : "오후") : "", x0 + 4, top + ch + 30, th.accent2, TD::middle_left);
+    text(s, FONT_HEAD, valid ? date : wait, W - x0 - 4, top + ch + 30, WHITE, TD::middle_right, 0.9f);
+    return;
+  }
+  if (style == CKS_NEON) {
+    const int dw = WIDE ? 118 : 82, dh = WIDE ? 230 : 160, t = WIDE ? 20 : 14, gap = WIDE ? 20 : 12, colon = WIDE ? 44 : 30;
+    const int total = dw * 4 + gap * 2 + colon;
+    const int x0 = (W - total) / 2, y0 = WIDE ? 90 : 96;
+    const int dig[4] = {hh / 10 % 10, hh % 10, mm / 10 % 10, mm % 10};
+    for (int k = 0; k < 4; k++) {
+      int x = x0 + (k < 2 ? k * (dw + gap) : dw * 2 + gap + colon + (k - 2) * (dw + gap));
+      seg7(s, x, y0, dw, dh, t, dig[k], k < 2 ? 0xFF5CE0 : 0x6CEBFF, k < 2 ? 0x7A1A66 : 0x1A5A70, valid);
+    }
+    const int dx = x0 + dw * 2 + gap + colon / 2;
+    if (valid && (ss & 1)) {
+      for (int dy : {y0 + dh * 32 / 100, y0 + dh * 68 / 100}) {
+        blendRoundRect(s, dx - t, dy - t, t * 2, t * 2, t, 0xFFE76C, 60, 60);
+        s.fillSmoothCircle(dx, dy, t / 2, (uint32_t)0xFFE76C);
+      }
+    }
+    text(s, FONT_HEAD, valid ? date : wait, W / 2, y0 + dh + (WIDE ? 40 : 44), 0xFFD0F6, TD::middle_center, 0.9f);
+    const int bx = WIDE ? 120 : 50, bw = W - bx * 2, by = H - 26;
+    blendRoundRect(s, bx, by, bw, 8, 4, WHITE, 36, 36);
+    int fw = valid ? (bw * (ss + 1)) / 60 : 0;
+    if (fw >= 8) s.fillSmoothRoundRect(bx, by, fw, 8, 4, (uint32_t)0x6CEBFF);
+    return;
+  }
+  if (style == CKS_HANGUL) {
+    const Theme& th = themeFor(wday);
+    if (!valid) { text(s, FONT_HEAD, wait, W / 2, H / 2, WHITE, TD::middle_center); return; }
+    int h12 = hh % 12;
+    std::string ap = hh < 12 ? "오전" : "오후", h = hangulHour(h12), m = hangulMinute(mm);
+    const float sc = WIDE ? 1.9f : 1.45f;
+    const int cx = W / 2;
+    text(s, FONT_HEAD, ap, cx, WIDE ? 96 : 100, th.accent2, TD::middle_center, WIDE ? 1.2f : 1.0f);
+    text(s, FONT_TITLE, h, cx, WIDE ? 214 : 190, WHITE, TD::middle_center, sc);
+    text(s, FONT_TITLE, m, cx, WIDE ? 330 : 290, th.accent, TD::middle_center, sc);
+    text(s, FONT_HEAD, date, cx, WIDE ? 432 : 410, mix(WHITE, th.bottom, 0.15f), TD::middle_center, 0.9f);
+    int fw = (W - 100) * (ss + 1) / 60;
+    s.fillSmoothRoundRect(50, H - 20, fw > 8 ? fw : 8, 6, 3, th.accent2);
+    return;
+  }
+  if (style == CKS_CAL) {
+    const Theme& th = themeFor(wday);
+    int y, mo, d;
+    civilFromDays(days, y, mo, d);
+    const uint8_t* f = bigFont();
+    const int cw = WIDE ? 330 : 330, ch = WIDE ? 380 : 296;
+    const int cx0 = WIDE ? 70 : (W - cw) / 2, cy0 = WIDE ? 50 : 52;
+    blendRoundRect(s, cx0 + 4, cy0 + 10, cw, ch, 26, 0x000000, 70, 70);
+    s.fillSmoothRoundRect(cx0, cy0, cw, ch, 26, (uint32_t)0xFFFDF8);
+    s.fillSmoothRoundRect(cx0, cy0, cw, 78, 26, th.bottom);
+    s.fillRect(cx0, cy0 + 40, cw, 38, th.bottom);
+    char mbuf[16];
+    snprintf(mbuf, sizeof mbuf, "%d월", mo);
+    text(s, FONT_HEAD, mbuf, cx0 + cw / 2, cy0 + 40, WHITE, TD::middle_center);
+    s.fillSmoothCircle(cx0 + 50, cy0 + 12, 7, (uint32_t)0xFFFDF8);
+    s.fillSmoothCircle(cx0 + cw - 50, cy0 + 12, 7, (uint32_t)0xFFFDF8);
+    char dbuf[8];
+    snprintf(dbuf, sizeof dbuf, "%d", d);
+    float sc = digitScale(s, f, cw * 36 / 100, ch);
+    text(s, f, dbuf, cx0 + cw / 2, cy0 + 78 + (ch - 78) * 38 / 100, th.bottom, TD::middle_center, sc);
+    text(s, FONT_HEAD, weekdayName(days), cx0 + cw / 2, cy0 + ch - 66, th.accent == WHITE ? th.bottom : mix(th.bottom, th.accent, 0.1f), TD::middle_center);
+    snprintf(mbuf, sizeof mbuf, "%s:%s", th_, tm_);
+    if (WIDE) {
+      text(s, FONT_CLOCK, mbuf, 590, 220, WHITE, TD::middle_center);
+      text(s, FONT_HEAD, valid ? date : wait, 590, 320, th.accent2, TD::middle_center, 0.9f);
+      int fw = 260 * (ss + 1) / 60;
+      blendRoundRect(s, 460, 372, 260, 8, 4, WHITE, 40, 40);
+      s.fillSmoothRoundRect(460, 372, fw > 8 ? fw : 8, 8, 4, th.accent2);
+    } else {
+      text(s, FONT_MID, valid ? mbuf : "--:--", cx0 + cw / 2, cy0 + ch + 44, WHITE, TD::middle_center);
+      text(s, FONT_LABEL, valid ? date : wait, W / 2, cy0 + ch + 88, th.accent2, TD::middle_center, 0.9f);
+    }
     return;
   }
 
