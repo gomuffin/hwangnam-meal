@@ -8,6 +8,7 @@
 #include "../../firmware/HwangnamMeal/clocks.h"
 #include <cstring>
 #include "../../firmware/HwangnamMeal/photoframe.h"
+#include "../../firmware/HwangnamMeal/moods.h"
 #include "../../firmware/HwangnamMeal/weather.h"
 #include "../../firmware/HwangnamMeal/buddy.h"
 #include "../../firmware/HwangnamMeal/detail.h"
@@ -80,6 +81,10 @@ int main(int argc, char** argv) {
 
   // ---- 메뉴와 앱 화면
   ui::renderMenu(s, 1, "12월 7일 월요일", 11, 52); dump(s, out + "/home.rgb");
+  for (int st = 5; st <= 10; st++) {
+    ui::drawMoodNew(s, st, 1.0f, 47000);
+    dump(s, out + "/md" + std::to_string(st) + ".rgb");
+  }
   for (int st = 4; st < ui::CKS_COUNT; st++) {
     ui::renderClockStyleBase(s, st, 2, 20795);
     ui::drawClockStyle(s, st, 2, true, 15, 27, 33, "12월 8일 화요일", 20795);

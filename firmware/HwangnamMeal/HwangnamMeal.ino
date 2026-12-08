@@ -30,6 +30,7 @@
 #include "article.h"
 #include "clocks.h"
 #include "photoframe.h"
+#include "moods.h"
 #include "weather.h"
 #include "buddy.h"
 #include "quote.h"
@@ -698,7 +699,7 @@ static void loadFrameCfg() {
   cfgNightAuto = prefs.getBool("nauto", true);
   cfgNightS = constrain(prefs.getInt("nS", 21), 0, 23);
   cfgNightE = constrain(prefs.getInt("nE", 6), 0, 23);
-  cfgMood = constrain(prefs.getInt("mood4", 4), 0, 4);  // 기본: 별빛
+  cfgMood = constrain(prefs.getInt("mood4", 4), 0, 10);  // 기본: 별빛
   cfgMoodLv = constrain(prefs.getInt("mlv", 3), 1, 5);
 }
 static bool frMount() {
@@ -813,17 +814,18 @@ static void frLeave() {
   if (Board::CAN_DIM) { board.setBrightness(255); lastBright = -1; }
 }
 static void frMoodTick() {
-  if (millis() - frMoodAt < (cfgMood == 4 ? 70UL : 110UL)) return;
+  if (millis() - frMoodAt < (cfgMood == 4 ? 70UL : (cfgMood >= 5 ? 90UL : 110UL))) return;
   frMoodAt = millis();
   float k = 1.0f;
   if (!Board::CAN_DIM) { static const float SC[5] = {0.10f, 0.18f, 0.32f, 0.55f, 0.85f}; k = SC[cfgMoodLv - 1]; }
-  pf::drawMood(*frame, cfgMood, k, millis(), ui::W, ui::H);
+  if (cfgMood >= 5) ui::drawMoodNew(*frame, cfgMood, k, millis());
+  else pf::drawMood(*frame, cfgMood, k, millis(), ui::W, ui::H);
   struct tm t;
   if (localNow(t)) {
     char b[8];
     snprintf(b, sizeof b, "%02d:%02d", t.tm_hour, t.tm_min);
-    if (cfgMood == 4) {
-      // 별빛 시계: 큰 시각을 은은하게 빛나게(천천히 숨 쉬듯)
+    if (cfgMood >= 4) {
+      // 큰 시각을 은은하게 빛나게(천천히 숨 쉬듯): 큰 시각을 은은하게 빛나게(천천히 숨 쉬듯)
       float pulse = 0.88f + 0.12f * sinf(millis() / 1000.0f * 6.2832f / 7.0f);
       const int cx = ui::W / 2, cy = ui::H / 2 - 18;
       uint32_t glow = pf::toU32({120, 150, 230}, k * 0.22f * pulse);
@@ -2667,7 +2669,7 @@ static void applyFrameForm() {
   prefs.putBool("nauto", server.hasArg("na"));
   prefs.putInt("nS", constrain(server.arg("ns").toInt(), 0, 23));
   prefs.putInt("nE", constrain(server.arg("ne").toInt(), 0, 23));
-  prefs.putInt("mood4", constrain(server.arg("md").toInt(), 0, 4));
+  prefs.putInt("mood4", constrain(server.arg("md").toInt(), 0, 10));
   prefs.putInt("mlv", constrain(server.arg("ml").toInt(), 1, 5));
 }
 static void handleFrameSave() {
