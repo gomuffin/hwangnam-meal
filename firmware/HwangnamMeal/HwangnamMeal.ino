@@ -3091,7 +3091,9 @@ static void spkTone(int hz, int ms) {  // hz 0 = 쉼표
       ph += dph;
       if (ph > 6.2832f) ph -= 6.2832f;
     }
+#ifdef BOARD_SQUARE4
     spk.write((uint8_t*)buf, m * 2);
+#endif
   }
 }
 static void sndPlay(int k) {
