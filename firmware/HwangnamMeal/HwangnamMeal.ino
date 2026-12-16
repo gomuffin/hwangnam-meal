@@ -3065,7 +3065,7 @@ static I2SClass spk;
 static bool spkOn = false;
 static int sndVol = 6;
 static const char* sndMsg = "버튼을 눌러 소리를 들어 보세요";
-static int spkPin[3] = {42, 2, 41};  // BCLK, LRCK, DOUT — 핀 찾기로 맞춘 값은 저장해 둠
+static int spkPin[3] = {1, 2, 40};  // BCLK, LRCK, DOUT (Guition 4848S040 NS4168 앰프) — 핀 찾기로 맞춘 값은 저장해 둠
 static bool spkStart(int b, int w, int d) {
 #ifdef BOARD_SQUARE4
   if (spkOn) { spk.end(); spkOn = false; }
@@ -3076,11 +3076,11 @@ static bool spkStart(int b, int w, int d) {
 }
 static bool spkBegin() {
   if (spkOn) return true;
-  spkPin[0] = prefs.getInt("spb", 42); spkPin[1] = prefs.getInt("spw", 2); spkPin[2] = prefs.getInt("spd", 41);
+  spkPin[0] = prefs.getInt("spb", 1); spkPin[1] = prefs.getInt("spw", 2); spkPin[2] = prefs.getInt("spd", 40);
   return spkStart(spkPin[0], spkPin[1], spkPin[2]);
 }
 // 핀 찾기: 쓸 수 있는 핀 6개로 만든 조합을 차례로 시험(삐 소리) — 소리가 나는 순간 화면을 누르면 저장
-static const int SCAN_PINS[6] = {42, 2, 41, 1, 47, 48};
+static const int SCAN_PINS[6] = {1, 2, 40, 41, 42, 47};
 static uint16_t tx0, ty0;
 static char sndBuf[72];
 static int sndScan = -1;  // -1 꺼짐, 0.. 현재 조합 번호
