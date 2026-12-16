@@ -3135,6 +3135,7 @@ static std::vector<RadioSt> radioList;
 static int radioSel = -1;
 static volatile int radioState = 0;  // 0 대기, 1 연결 중, 2 재생 중, 3 실패
 static char radioTitle[120] = "";
+static char radioInfo[100] = "";  // 마지막 상태 메시지(연결이 안 될 때 이유 표시용)
 static uint32_t radioConnAt = 0;
 static void radioLoadList() {
   radioList.clear();
@@ -3175,6 +3176,7 @@ static void radioTaskFn(void*) {
   a->setVolume(radioVolReq);
   Audio::audio_info_callback = [](Audio::msg_t m) {
     if (m.e == Audio::evt_streamtitle && m.s) strlcpy(radioTitle, m.s, sizeof radioTitle);
+    else if (m.e == Audio::evt_info && m.msg && m.msg[0]) strlcpy(radioInfo, m.msg, sizeof radioInfo);
   };
   while (radioRun) {
     int c = radioCmd;
@@ -3220,15 +3222,15 @@ static String radioResolve(const std::string& u) {
   HTTPClient http;
   http.setTimeout(8000);
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-  if (!http.begin(cl, u.c_str())) return "";
+  if (!http.begin(cl, u.c_str())) { snprintf(radioInfo, sizeof radioInfo, "주소를 열지 못함"); return ""; }
   http.addHeader("User-Agent", "Mozilla/5.0");
   int code = http.GET();
   String body = code == 200 ? http.getString() : String();
   http.end();
-  if (body.isEmpty()) return "";
+  if (body.isEmpty()) { snprintf(radioInfo, sizeof radioInfo, "주소 받기 실패 (HTTP %d)", code); return ""; }
   if (kbs) {
     int k = body.indexOf("\"service_url\"");
-    if (k < 0) return "";
+    if (k < 0) { snprintf(radioInfo, sizeof radioInfo, "KBS 응답에 주소가 없음"); return ""; }
     int a = body.indexOf('"', body.indexOf(':', k) + 1);
     int b = a < 0 ? -1 : body.indexOf('"', a + 1);
     if (a < 0 || b < 0) return "";
@@ -3240,6 +3242,7 @@ static String radioResolve(const std::string& u) {
   body.trim();
   if (body.startsWith("\"")) body = body.substring(1, body.length() - 1);
   body.replace("\\/", "/");
+  if (!body.startsWith("http")) snprintf(radioInfo, sizeof radioInfo, "받은 주소 이상: %.60s", body.c_str());
   return body.startsWith("http") ? body : String();
 }
 static void radioPlay(int i) {
@@ -3249,6 +3252,7 @@ static void radioPlay(int i) {
   radioState = 1;
   radioConnAt = millis();
   radioTitle[0] = 0;
+  radioInfo[0] = 0;
   { ui::renderRadio(*frame, nowWday(), radioNames(), radioSel, radioState, sndVol, ""); presentAll(); }
   String real = radioResolve(radioList[i].url);
   if (real.isEmpty()) { radioState = 3; return; }
@@ -3265,7 +3269,7 @@ static void sndDraw() {
     static const char* D[2] = {"스피커가 나오는지 확인", "방송 듣기"};
     ui::renderClassHub(*frame, nowWday(), N, D, 2, "소리");
   } else if (sndPage == 1) ui::renderSound(*frame, nowWday(), sndVol, Board::HAS_SPK, sndMsg);
-  else ui::renderRadio(*frame, nowWday(), radioNames(), radioSel, radioState, sndVol, std::string(radioTitle));
+  else ui::renderRadio(*frame, nowWday(), radioNames(), radioSel, radioState, sndVol, std::string(radioState == 3 ? radioInfo : radioTitle));
   presentAll();
 }
 static void sndPlay(int k) {
@@ -3463,9 +3467,9 @@ static void appLoop() {
         if (home) { radioStop(); sndPage = 0; sndDraw(); break; }
 #ifdef BOARD_SQUARE4
         if (radioState == 1 && millis() - radioConnAt > 20000UL) { radioState = 3; radioCmd = 2; }
-        static int lastRs = -1; static char lastTitle[120] = "";
-        if (radioState != lastRs || strcmp(lastTitle, radioTitle) != 0) {  // 상태·곡명이 바뀌면 화면 갱신
-          lastRs = radioState; strlcpy(lastTitle, radioTitle, sizeof lastTitle);
+        static int lastRs = -1; static char lastTitle[120] = "", lastInfo[100] = "";
+        if (radioState != lastRs || strcmp(lastTitle, radioTitle) != 0 || (radioState == 3 && strcmp(lastInfo, radioInfo) != 0)) {  // 상태·곡명이 바뀌면 화면 갱신
+          lastRs = radioState; strlcpy(lastTitle, radioTitle, sizeof lastTitle); strlcpy(lastInfo, radioInfo, sizeof lastInfo);
           sndDraw();
         }
         if (radioState == 1 || radioState == 2) lastInteract = millis();  // 듣는 동안 화면 보호기로 넘어가지 않음
