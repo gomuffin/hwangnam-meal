@@ -7,7 +7,7 @@ namespace ui {
 static constexpr bool WIDE = (W >= 700);
 
 // ============================================================ 메뉴
-enum MenuId { MI_MEAL, MI_SCHED, MI_NEWS, MI_WEATHER, MI_QUOTE, MI_CLOCK, MI_FRAME, MI_TIMER, MI_PICK, MI_GAME, MI_LINKS, MI_WIFI, MI_PC, MI_SETTINGS, MI_CLASS, MI_COUNT };
+enum MenuId { MI_MEAL, MI_SCHED, MI_NEWS, MI_WEATHER, MI_QUOTE, MI_CLOCK, MI_FRAME, MI_TIMER, MI_PICK, MI_GAME, MI_LINKS, MI_WIFI, MI_PC, MI_SETTINGS, MI_CLASS, MI_SOUND, MI_COUNT };
 
 inline Btn menuRect(int i) {
   if (WIDE) {
@@ -112,6 +112,16 @@ inline void menuIcon(Spr& s, MenuId id, int cx, int cy, int r) {
       s.fillRect(X(-9), Y(6.5f), Z(18), Z(1.4f), WHITE);
       break;
     }
+    case MI_SOUND: {  // 스피커
+      const uint32_t bg = 0xE8590C;
+      iconBase(s, cx, cy, r, bg);
+      s.fillRect(X(-9), Y(-3.5f), Z(5), Z(7), WHITE);
+      s.fillTriangle(X(-4.5f), Y(-3.5f), X(2), Y(-8.5f), X(2), Y(8.5f), WHITE);
+      s.fillTriangle(X(-4.5f), Y(-3.5f), X(-4.5f), Y(3.5f), X(2), Y(8.5f), WHITE);
+      s.drawArc(X(2), Y(0), Z(6), Z(4.6f), 300, 60, WHITE);
+      s.drawArc(X(2), Y(0), Z(10), Z(8.6f), 305, 55, WHITE);
+      break;
+    }
     case MI_GAME: {  // 풍선
       const uint32_t bg = 0x15AABF;
       iconBase(s, cx, cy, r, bg);
@@ -135,7 +145,7 @@ inline void renderMenu(Spr& s, int wday, const std::string& date, int hh, int mm
     snprintf(b, sizeof b, "%02d:%02d", hh % 100, mm % 100);
     text(s, FONT_HEAD, b, W - 22, ty, th.accent2, TD::middle_right);
   }
-  static const char* NAMES[MI_COUNT] = {"급식", "일정", "뉴스", "날씨", "한마디", "시계", "액자", "타이머", "발표 뽑기", "게임", "바로가기", "와이파이", "PC화면", "설정", "교실"};
+  static const char* NAMES[MI_COUNT] = {"급식", "일정", "뉴스", "날씨", "한마디", "시계", "액자", "타이머", "발표 뽑기", "게임", "바로가기", "와이파이", "PC화면", "설정", "교실", "소리"};
   for (int i = 0; i < MI_COUNT; i++) {
     Btn b = menuRect(i);
     softShadow(s, b.x, b.y + 8, b.w, b.h, 22, 18, 70);

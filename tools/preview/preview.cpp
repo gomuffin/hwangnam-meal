@@ -81,6 +81,8 @@ int main(int argc, char** argv) {
 
   // ---- 메뉴와 앱 화면
   ui::renderMenu(s, 1, "12월 7일 월요일", 11, 52); dump(s, out + "/home.rgb");
+  ui::renderSound(s, 2, 6, true, "버튼을 눌러 소리를 들어 보세요"); dump(s, out + "/snd.rgb");
+  ui::renderMenu(s, 2, "12월 16일 수요일", 20, 15); dump(s, out + "/menu.rgb");
   for (int st = 5; st <= 10; st++) {
     ui::drawMoodNew(s, st, 1.0f, 47000);
     dump(s, out + "/md" + std::to_string(st) + ".rgb");

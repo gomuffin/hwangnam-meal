@@ -74,7 +74,7 @@ std::vector<Page> pages;
 int curPage = 0, homePage = 0, builtDay = -1;
 
 // 메뉴에서 여는 앱
-enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS, APP_NEWS, APP_GAME, APP_ARTICLE, APP_CLOCK, APP_FRAME, APP_WEATHER, APP_BUDDY, APP_WIFI, APP_QUOTE, APP_PCVIEW, APP_LOCK, APP_CLASS };
+enum App { APP_MEAL, APP_HOME, APP_TIMER, APP_SCHED, APP_PICK, APP_LINKS, APP_QR, APP_SETTINGS, APP_NEWS, APP_GAME, APP_ARTICLE, APP_CLOCK, APP_FRAME, APP_WEATHER, APP_BUDDY, APP_WIFI, APP_QUOTE, APP_PCVIEW, APP_LOCK, APP_CLASS, APP_SOUND };
 App app = APP_MEAL;
 int homeMinute = -1, lastBright = -1, clockSec = -1, clockStyle = 0;
 App qrBack = APP_LINKS;              // QR 화면에서 돌아갈 곳
@@ -3057,6 +3057,56 @@ static void clLoop(bool tap, int tx, int ty, bool home) {
   }
 }
 
+// ---------------- 스피커 테스트(4인치 보드의 I2S 앰프) ----------------
+#ifdef BOARD_SQUARE4
+#include <ESP_I2S.h>
+static I2SClass spk;
+#endif
+static bool spkOn = false;
+static int sndVol = 6;
+static const char* sndMsg = "버튼을 눌러 소리를 들어 보세요";
+static bool spkBegin() {
+#ifdef BOARD_SQUARE4
+  if (spkOn) return true;
+  spk.setPins(42, 2, 41);  // BCLK, LRCK, DOUT (ESP32-4848S040 스피커 앰프)
+  spkOn = spk.begin(I2S_MODE_STD, 16000, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO);
+#endif
+  return spkOn;
+}
+static void spkTone(int hz, int ms) {  // hz 0 = 쉼표
+  if (!spkOn) return;
+  const int rate = 16000, n = rate * ms / 1000;
+  const float amp = 2600.f * sndVol;
+  int16_t buf[256];
+  float ph = 0.f;
+  const float dph = hz > 0 ? 6.2832f * hz / rate : 0.f;
+  for (int i = 0; i < n;) {
+    int m = n - i < 256 ? n - i : 256;
+    for (int j = 0; j < m; j++, i++) {
+      float env = 1.f;
+      int e = rate / 100;  // 10ms 페이드(딱 소리 방지)
+      if (i < e) env = (float)i / e;
+      else if (n - i < e) env = (float)(n - i) / e;
+      buf[j] = hz > 0 ? (int16_t)(sinf(ph) * amp * env) : 0;
+      ph += dph;
+      if (ph > 6.2832f) ph -= 6.2832f;
+    }
+    spk.write((uint8_t*)buf, m * 2);
+  }
+}
+static void sndPlay(int k) {
+  if (!spkBegin()) { sndMsg = "스피커를 켜지 못했어요"; return; }
+  static const int DO[] = {262, 294, 330, 349, 392};
+  if (k == 0) { spkTone(1000, 400); }
+  else if (k == 1) { for (int i = 0; i < 5; i++) { spkTone(DO[i], 280); spkTone(0, 30); } }
+  else if (k == 2) { spkTone(784, 260); spkTone(659, 260); spkTone(523, 520); }
+  else {  // 반짝반짝 작은 별 앞부분
+    static const int M[] = {262, 262, 392, 392, 440, 440, 392};
+    for (int i = 0; i < 7; i++) { spkTone(M[i], i == 6 ? 520 : 260); spkTone(0, 40); }
+  }
+  spkTone(0, 80);
+}
+
 // ---------------- 앱 전환 ----------------
 static void leaveApps() {
   if (app == APP_FRAME) frLeave();
@@ -3094,6 +3144,7 @@ static void openApp(App a) {
     case APP_LOCK: lkIn = ""; lkMsg.clear(); ui::renderLock(*frame, nowWday(), 0, 4, ""); presentAll(); break;
     case APP_QUOTE: quoteOpen(); break;
     case APP_CLASS: clOpen(0); break;
+    case APP_SOUND: sndVol = prefs.getInt("svol", 6); sndMsg = "버튼을 눌러 소리를 들어 보세요"; ui::renderSound(*frame, nowWday(), sndVol, Board::HAS_SPK, sndMsg); presentAll(); break;
     case APP_SETTINGS:
       setPin = String(1000 + (int)random(9000L));
       if (WiFi.status() == WL_CONNECTED) { server.begin(); serverOn = true; }
@@ -3191,6 +3242,7 @@ static void appLoop() {
             case ui::MI_GAME: openApp(APP_GAME); break;
             case ui::MI_LINKS: openApp(APP_LINKS); break;
             case ui::MI_CLASS: openApp(APP_CLASS); break;
+            case ui::MI_SOUND: openApp(APP_SOUND); break;
             case ui::MI_SETTINGS: openApp(APP_SETTINGS); break;
             default: openApp(APP_SETTINGS); break;
           }
@@ -3213,6 +3265,27 @@ static void appLoop() {
       else if (idle > 90000UL && schedMode != 5 && schedMode != 6) goStart();
       break;
     }
+    case APP_SOUND:
+      if (home) { openApp(APP_HOME); break; }
+      if (tap) {
+        bool redraw = true;
+        if (ui::hit(ui::sndMinus(), tx, ty)) { if (sndVol > 1) sndVol--; prefs.putInt("svol", sndVol); sndMsg = "음량을 낮췄어요"; }
+        else if (ui::hit(ui::sndPlus(), tx, ty)) { if (sndVol < ui::SND_VOL_MAX) sndVol++; prefs.putInt("svol", sndVol); sndMsg = "음량을 높였어요"; }
+        else {
+          redraw = false;
+          for (int i = 0; i < 4; i++) if (ui::hit(ui::sndBtn(i), tx, ty)) {
+            sndMsg = "재생 중…";
+            ui::renderSound(*frame, nowWday(), sndVol, Board::HAS_SPK, sndMsg); presentAll();
+            if (Board::HAS_SPK) sndPlay(i);
+            sndMsg = "한 번 더 눌러 보세요";
+            redraw = true;
+            break;
+          }
+        }
+        if (redraw) { ui::renderSound(*frame, nowWday(), sndVol, Board::HAS_SPK, sndMsg); presentAll(); }
+        lastInteract = millis();
+      } else if (idle > 180000UL) goStart();
+      break;
     case APP_CLASS:
       clLoop(tap, tx, ty, home);
       if (idle > 600000UL) goStart();

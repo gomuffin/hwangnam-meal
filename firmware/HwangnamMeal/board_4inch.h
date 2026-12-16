@@ -6,6 +6,7 @@
 class Board {
  public:
   static const int W = 480, H = 480;
+  static const bool HAS_SPK = true;
   static const bool CAN_DIM = true;
   const char* name() const { return "Hwangnam Meal Display 4"; }
   bool touchFound = false;

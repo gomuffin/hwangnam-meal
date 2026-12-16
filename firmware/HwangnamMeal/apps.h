@@ -6,3 +6,4 @@
 #endif
 #include "extras.h"
 #include "classroom.h"
+#include "sound.h"

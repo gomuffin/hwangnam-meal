@@ -5,6 +5,7 @@
 class Board {
  public:
   static const int W = 800, H = 480;
+  static const bool HAS_SPK = false;
   static const bool CAN_DIM = false;  // 백라이트는 켜고 끄기만 가능
   const char* name() const { return "Hwangnam Meal Display 7"; }
   bool touchFound = false;
