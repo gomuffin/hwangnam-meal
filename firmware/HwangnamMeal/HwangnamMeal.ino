@@ -3065,13 +3065,32 @@ static I2SClass spk;
 static bool spkOn = false;
 static int sndVol = 6;
 static const char* sndMsg = "버튼을 눌러 소리를 들어 보세요";
-static bool spkBegin() {
+static int spkPin[3] = {42, 2, 41};  // BCLK, LRCK, DOUT — 핀 찾기로 맞춘 값은 저장해 둠
+static bool spkStart(int b, int w, int d) {
 #ifdef BOARD_SQUARE4
-  if (spkOn) return true;
-  spk.setPins(42, 2, 41);  // BCLK, LRCK, DOUT (ESP32-4848S040 스피커 앰프)
+  if (spkOn) { spk.end(); spkOn = false; }
+  spk.setPins(b, w, d);
   spkOn = spk.begin(I2S_MODE_STD, 16000, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO);
 #endif
   return spkOn;
+}
+static bool spkBegin() {
+  if (spkOn) return true;
+  spkPin[0] = prefs.getInt("spb", 42); spkPin[1] = prefs.getInt("spw", 2); spkPin[2] = prefs.getInt("spd", 41);
+  return spkStart(spkPin[0], spkPin[1], spkPin[2]);
+}
+// 핀 찾기: 쓸 수 있는 핀 6개로 만든 조합을 차례로 시험(삐 소리) — 소리가 나는 순간 화면을 누르면 저장
+static const int SCAN_PINS[6] = {42, 2, 41, 1, 47, 48};
+static uint16_t tx0, ty0;
+static char sndBuf[72];
+static int sndScan = -1;  // -1 꺼짐, 0.. 현재 조합 번호
+static void scanCombo(int idx, int out[3]) {
+  int n = 0;
+  for (int a = 0; a < 6; a++) for (int b = 0; b < 6; b++) for (int c = 0; c < 6; c++) {
+    if (a == b || b == c || a == c) continue;
+    if (n++ == idx) { out[0] = SCAN_PINS[a]; out[1] = SCAN_PINS[b]; out[2] = SCAN_PINS[c]; return; }
+  }
+  out[0] = out[1] = out[2] = -1;
 }
 static void spkTone(int hz, int ms) {  // hz 0 = 쉼표
   if (!spkOn) return;
@@ -3095,6 +3114,14 @@ static void spkTone(int hz, int ms) {  // hz 0 = 쉼표
     spk.write((uint8_t*)buf, m * 2);
 #endif
   }
+}
+static bool spkScanBeep(int hz) {  // 짧은 소리 4번 사이에 화면 터치를 확인. 눌렸으면 true
+  uint16_t tx, ty;
+  for (int i = 0; i < 4; i++) {
+    spkTone(hz, 100);
+    if (board.getTouch(&tx, &ty)) return true;
+  }
+  return false;
 }
 static void sndPlay(int k) {
   if (!spkBegin()) { sndMsg = "스피커를 켜지 못했어요"; return; }
@@ -3268,10 +3295,34 @@ static void appLoop() {
       break;
     }
     case APP_SOUND:
+      if (sndScan >= 0) {  // 핀 찾는 중
+        int c[3];
+        scanCombo(sndScan, c);
+        if (c[0] < 0) { sndScan = -1; sndMsg = "찾지 못했어요. 앰프 켜기 핀이 따로 있을 수 있어요"; ui::renderSound(*frame, nowWday(), sndVol, Board::HAS_SPK, sndMsg); presentAll(); break; }
+        snprintf(sndBuf, sizeof sndBuf, "핀 찾는 중 %d/120 · 소리 나면 화면을 누르세요", sndScan + 1);
+        sndMsg = sndBuf;
+        ui::renderSound(*frame, nowWday(), sndVol, Board::HAS_SPK, sndMsg); presentAll();
+        if (sndScan == 0) delay(400);
+        bool heard = false;
+        if (spkStart(c[0], c[1], c[2])) heard = spkScanBeep(1000);
+        spkTone(0, 150);
+        lastInteract = millis();
+        if (heard) {
+          spkPin[0] = c[0]; spkPin[1] = c[1]; spkPin[2] = c[2];
+          prefs.putInt("spb", c[0]); prefs.putInt("spw", c[1]); prefs.putInt("spd", c[2]);
+          snprintf(sndBuf, sizeof sndBuf, "저장했어요: BCLK %d · LRCK %d · DOUT %d", c[0], c[1], c[2]);
+          sndScan = -1;
+          sndMsg = sndBuf;
+          ui::renderSound(*frame, nowWday(), sndVol, Board::HAS_SPK, sndMsg); presentAll();
+          while (board.getTouch(&tx0, &ty0)) delay(20);
+        } else sndScan++;
+        break;
+      }
       if (home) { openApp(APP_HOME); break; }
       if (tap) {
         bool redraw = true;
-        if (ui::hit(ui::sndMinus(), tx, ty)) { if (sndVol > 1) sndVol--; prefs.putInt("svol", sndVol); sndMsg = "음량을 낮췄어요"; }
+        if (ui::hit(ui::sndFind(), tx, ty)) { sndScan = 0; sndMsg = "핀 찾기를 시작해요"; redraw = false; lastInteract = millis(); }
+        else if (ui::hit(ui::sndMinus(), tx, ty)) { if (sndVol > 1) sndVol--; prefs.putInt("svol", sndVol); sndMsg = "음량을 낮췄어요"; }
         else if (ui::hit(ui::sndPlus(), tx, ty)) { if (sndVol < ui::SND_VOL_MAX) sndVol++; prefs.putInt("svol", sndVol); sndMsg = "음량을 높였어요"; }
         else {
           redraw = false;

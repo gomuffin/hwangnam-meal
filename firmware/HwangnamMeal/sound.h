@@ -10,12 +10,14 @@ inline Btn sndBtn(int i) {  // 0 삐, 1 도레미, 2 딩동댕, 3 멜로디
   const int w = (aw - gap) / cols;
   return {ax + (i % cols) * (w + gap), ay + (i / cols) * (bh + gap), w, bh};
 }
+inline Btn sndFind() { return {W - 150, 22, 134, 44}; }
 inline Btn sndMinus() { return {16, H - 112, 100, 84}; }
 inline Btn sndPlus() { return {(WIDE ? 576 : W - 116), H - 112, 100, 84}; }
 inline void renderSound(Spr& s, int wday, int vol, bool hasSpk, const char* msg) {
   const Theme& th = themeFor(wday);
   drawBackground(s, th, 7411u);
   appHeader(s, th, "소리 테스트", "");
+  if (hasSpk) button(s, sndFind(), "핀 찾기", FONT_SMALL, WHITE, 40, WHITE);
   static const char* N[4] = {"삐 소리", "도레미파솔", "딩동댕", "멜로디"};
   static const char* D[4] = {"기본 확인", "음계", "알림음", "짧은 노래"};
   for (int i = 0; i < 4; i++) {
