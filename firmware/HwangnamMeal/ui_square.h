@@ -254,6 +254,16 @@ inline void drawBackground(Spr& s, const Theme& th, uint32_t seed) {
   static const int8_t bayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
   RGB T = rgb(th.top), B = rgb(th.bottom), GA = rgb(th.glowA), GB = rgb(th.glowB);
   uint16_t* b = px(s);
+  // 배경(그라데이션+빛무리)은 계산이 무거워 화면을 다시 그릴 때마다 지연이 생김 → 같은 색이면 저장해 둔 것을 복사
+  static uint16_t* bgSlot[2] = {nullptr, nullptr};
+  static uint32_t bgKey[2][5] = {{0}};
+  static int bgNext = 0;
+  const uint32_t key[5] = {th.top, th.bottom, th.glowA, th.glowB, (uint32_t)g_swap};
+  const size_t bgBytes = (size_t)W * H * 2;
+  bool bgHit = false;
+  for (int i = 0; i < 2 && !bgHit; i++)
+    if (bgSlot[i] && memcmp(bgKey[i], key, sizeof key) == 0) { memcpy(b, bgSlot[i], bgBytes); bgHit = true; }
+  if (!bgHit) {
   const float ax = 410, ay = 20, ar2 = 300.f * 300.f;
   const float bx = 20, by = 500, br2 = 340.f * 340.f;
   for (int y = 0; y < H; y++) {
@@ -272,6 +282,15 @@ inline void drawBackground(Spr& s, const Theme& th, uint32_t seed) {
       R = R < 0 ? 0 : (R > 255 ? 255 : R); G = G < 0 ? 0 : (G > 255 ? 255 : G); Bb = Bb < 0 ? 0 : (Bb > 255 ? 255 : Bb);
       b[y * W + x] = pack(R, G, Bb);
     }
+  }
+  int slot = bgNext;
+  bgNext ^= 1;
+#ifdef ARDUINO
+  if (!bgSlot[slot]) bgSlot[slot] = (uint16_t*)ps_malloc(bgBytes);
+#else
+  if (!bgSlot[slot]) bgSlot[slot] = (uint16_t*)malloc(bgBytes);
+#endif
+  if (bgSlot[slot]) { memcpy(bgSlot[slot], b, bgBytes); memcpy(bgKey[slot], key, sizeof key); }
   }
   const int deco = decoSel();
   if (deco == 2) {  // 반짝이는 별

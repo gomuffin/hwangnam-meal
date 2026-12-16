@@ -653,11 +653,11 @@ static bool waitTap(int& tx, int& ty) {
   uint16_t x, y;
   if (!board.getTouch(&x, &y)) return false;
   int sx = x, sy = y, lx = x, ly = y, misses = 0;
-  while (misses <= 3) {
+  while (misses <= 2) {  // 손을 뗀 것을 빨리 알아채도록 짧게 확인(반응 속도)
     if (board.getTouch(&x, &y)) { misses = 0; lx = x; ly = y; }
     else misses++;
     pumpImprov();
-    delay(8);
+    delay(5);
   }
   lastInteract = millis();
   if (abs(lx - sx) > 24 || abs(ly - sy) > 24) return false;
@@ -3817,7 +3817,7 @@ void loop() {
   if (tmRunning && timerRemain() == 0 && app != APP_TIMER) openApp(APP_TIMER);
   if (app != APP_MEAL) {
     appLoop();
-    delay(5);
+    delay(1);
     return;
   }
   switch (state) {
