@@ -2458,6 +2458,7 @@ static void handleRoot() {
   { char tb[8]; snprintf(tb, sizeof tb, "%02d:%02d", cfgTtStart / 60 % 24, cfgTtStart % 60); doc["tst"] = tb; }
   doc["tcl"] = cfgTtCl; doc["tbk"] = cfgTtBk; doc["tlu"] = cfgTtLu;
   doc["ttab"] = cfgTtab; doc["memo"] = cfgMemo;
+  doc["radio"] = std::string(prefs.getString("radio", "").c_str());
   std::string names;
   for (size_t i = 0; i < cfgNames.size(); i++) { names += cfgNames[i]; names += "\n"; }
   doc["names"] = names;
@@ -2722,6 +2723,10 @@ static void clSaveForm() {
   if (memo.size() > 900) memo.resize(900);
   prefs.putString("ttab", tt.c_str());
   prefs.putString("memo", memo.c_str());
+  std::string rd = server.arg("radio").c_str();
+  replaceAll(rd, "\r", "");
+  if (rd.size() > 900) rd.resize(900);
+  prefs.putString("radio", rd.c_str());
 }
 static void stkSave() {
   String o;
@@ -3123,6 +3128,146 @@ static bool spkScanBeep(int hz) {  // 짧은 소리 4번 사이에 화면 터치
   }
   return false;
 }
+// ---------------- 인터넷 라디오 (4인치 전용) ----------------
+static int sndPage = 0;  // 0 허브, 1 소리 테스트, 2 인터넷 라디오
+struct RadioSt { std::string name, url; };
+static std::vector<RadioSt> radioList;
+static int radioSel = -1;
+static volatile int radioState = 0;  // 0 대기, 1 연결 중, 2 재생 중, 3 실패
+static char radioTitle[120] = "";
+static uint32_t radioConnAt = 0;
+static void radioLoadList() {
+  radioList.clear();
+  std::string raw = prefs.getString("radio", "").c_str();
+  if (raw.empty())
+    raw = "KBS 클래식FM|https://cfpwwwapi.kbs.co.kr/api/v1/landing/live/channel_code/24\nKBS 쿨FM|https://cfpwwwapi.kbs.co.kr/api/v1/landing/live/channel_code/25\nMBC FM4U|https://sminiplay.imbc.com/aacplay.ashx?agent=webapp&channel=mfm\nSBS 파워FM|https://apis.sbs.co.kr/play-api/1.0/livestream/powerpc/powerfm?protocol=hls&ssl=Y\nSomaFM Groove Salad|https://ice1.somafm.com/groovesalad-128-mp3";
+  size_t pos = 0;
+  while (pos <= raw.size() && (int)radioList.size() < ui::RAD_MAX) {
+    size_t e = raw.find('\n', pos);
+    if (e == std::string::npos) e = raw.size();
+    std::string line = raw.substr(pos, e - pos);
+    pos = e + 1;
+    size_t bar = line.find('|');
+    if (bar == std::string::npos) continue;
+    RadioSt r;
+    r.name = line.substr(0, bar);
+    r.url = line.substr(bar + 1);
+    while (!r.url.empty() && (r.url.back() == ' ' || r.url.back() == '\r')) r.url.pop_back();
+    if (r.name.empty() || r.url.size() < 8) continue;
+    radioList.push_back(r);
+  }
+}
+static std::vector<std::string> radioNames() {
+  std::vector<std::string> n;
+  for (auto& r : radioList) n.push_back(r.name);
+  return n;
+}
+#ifdef BOARD_SQUARE4
+#include <Audio.h>
+static TaskHandle_t radioTask = nullptr;
+static volatile bool radioRun = false;
+static volatile int radioCmd = 0;  // 1 연결, 2 정지, 3 음량
+static volatile int radioVolReq = 12;
+static char radioUrl[220];
+static void radioTaskFn(void*) {
+  Audio* a = new Audio();
+  a->setPinout(1, 2, 40);
+  a->setVolume(radioVolReq);
+  Audio::audio_info_callback = [](Audio::msg_t m) {
+    if (m.e == Audio::evt_streamtitle && m.s) strlcpy(radioTitle, m.s, sizeof radioTitle);
+  };
+  while (radioRun) {
+    int c = radioCmd;
+    if (c) {
+      radioCmd = 0;
+      if (c == 1) { a->stopSong(); radioTitle[0] = 0; radioState = a->connecttohost(radioUrl) ? 1 : 3; }
+      else if (c == 2) { a->stopSong(); radioState = 0; }
+      else if (c == 3) a->setVolume(radioVolReq);
+    }
+    a->loop();
+    if (radioState == 1 && a->isRunning()) radioState = 2;
+    vTaskDelay(1);
+  }
+  a->stopSong();
+  Audio::audio_info_callback = nullptr;
+  delete a;
+  radioTask = nullptr;
+  vTaskDelete(nullptr);
+}
+static void radioStart() {
+  if (radioTask) return;
+  if (spkOn) { spk.end(); spkOn = false; }  // 소리 테스트가 쓰던 I2S를 먼저 반납
+  radioRun = true;
+  radioState = 0;
+  radioVolReq = sndVol * 2;
+  xTaskCreatePinnedToCore(radioTaskFn, "radio", 16384, nullptr, 3, &radioTask, 0);
+}
+static void radioStop() {
+  if (!radioTask) return;
+  radioRun = false;
+  uint32_t t = millis();
+  while (radioTask && millis() - t < 3000) delay(10);
+  radioState = 0;
+}
+// KBS·MBC·SBS는 방송 주소가 수시로 바뀌므로, 안내 주소(API)에서 지금 쓸 수 있는 주소를 받아 옴
+static String radioResolve(const std::string& u) {
+  const bool kbs = u.find("cfpwwwapi.kbs.co.kr") != std::string::npos;
+  const bool txt = u.find("sminiplay.imbc.com") != std::string::npos || u.find("apis.sbs.co.kr/play-api") != std::string::npos;
+  if (!kbs && !txt) return String(u.c_str());
+  if (WiFi.status() != WL_CONNECTED) return "";
+  WiFiClientSecure cl;
+  cl.setInsecure();
+  HTTPClient http;
+  http.setTimeout(8000);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  if (!http.begin(cl, u.c_str())) return "";
+  http.addHeader("User-Agent", "Mozilla/5.0");
+  int code = http.GET();
+  String body = code == 200 ? http.getString() : String();
+  http.end();
+  if (body.isEmpty()) return "";
+  if (kbs) {
+    int k = body.indexOf("\"service_url\"");
+    if (k < 0) return "";
+    int a = body.indexOf('"', body.indexOf(':', k) + 1);
+    int b = a < 0 ? -1 : body.indexOf('"', a + 1);
+    if (a < 0 || b < 0) return "";
+    String r = body.substring(a + 1, b);
+    r.replace("\\/", "/");
+    r.replace("\\u0026", "&");
+    return r;
+  }
+  body.trim();
+  if (body.startsWith("\"")) body = body.substring(1, body.length() - 1);
+  body.replace("\\/", "/");
+  return body.startsWith("http") ? body : String();
+}
+static void radioPlay(int i) {
+  if (i < 0 || i >= (int)radioList.size()) return;
+  radioStart();
+  radioSel = i;
+  radioState = 1;
+  radioConnAt = millis();
+  radioTitle[0] = 0;
+  { ui::renderRadio(*frame, nowWday(), radioNames(), radioSel, radioState, sndVol, ""); presentAll(); }
+  String real = radioResolve(radioList[i].url);
+  if (real.isEmpty()) { radioState = 3; return; }
+  strlcpy(radioUrl, real.c_str(), sizeof radioUrl);
+  radioCmd = 1;
+}
+static void radioVol() { radioVolReq = sndVol * 2; radioCmd = 3; }
+#else
+static void radioStop() {}
+#endif
+static void sndDraw() {
+  if (sndPage == 0) {
+    static const char* N[2] = {"소리 테스트", "인터넷 라디오"};
+    static const char* D[2] = {"스피커가 나오는지 확인", "방송 듣기"};
+    ui::renderClassHub(*frame, nowWday(), N, D, 2, "소리");
+  } else if (sndPage == 1) ui::renderSound(*frame, nowWday(), sndVol, Board::HAS_SPK, sndMsg);
+  else ui::renderRadio(*frame, nowWday(), radioNames(), radioSel, radioState, sndVol, std::string(radioTitle));
+  presentAll();
+}
 static void sndPlay(int k) {
   if (!spkBegin()) { sndMsg = "스피커를 켜지 못했어요"; return; }
   static const int DO[] = {262, 294, 330, 349, 392};
@@ -3142,6 +3287,7 @@ static void sndPlay(int k) {
 
 // ---------------- 앱 전환 ----------------
 static void leaveApps() {
+  if (app == APP_SOUND) radioStop();
   if (app == APP_FRAME) frLeave();
   if (app == APP_PCVIEW) pcClose();
   if (serverOn) { server.stop(); serverOn = false; }
@@ -3152,6 +3298,7 @@ static void openApp(App a) {
   if (!isSaver(a) && a != APP_LOCK) hasResume = false;
   if (app == APP_FRAME && a != APP_FRAME) frLeave();
   if (app == APP_PCVIEW && a != APP_PCVIEW) pcClose();
+  if (app == APP_SOUND && a != APP_SOUND) radioStop();
   if (a != APP_SETTINGS && serverOn) { server.stop(); serverOn = false; }
   app = a;
   lastInteract = millis();
@@ -3177,7 +3324,7 @@ static void openApp(App a) {
     case APP_LOCK: lkIn = ""; lkMsg.clear(); ui::renderLock(*frame, nowWday(), 0, 4, ""); presentAll(); break;
     case APP_QUOTE: quoteOpen(); break;
     case APP_CLASS: clOpen(0); break;
-    case APP_SOUND: sndVol = prefs.getInt("svol", 6); sndMsg = "버튼을 눌러 소리를 들어 보세요"; ui::renderSound(*frame, nowWday(), sndVol, Board::HAS_SPK, sndMsg); presentAll(); break;
+    case APP_SOUND: sndVol = prefs.getInt("svol", 6); sndMsg = "버튼을 눌러 소리를 들어 보세요"; sndPage = 0; radioLoadList(); radioSel = -1; radioState = 0; radioTitle[0] = 0; sndDraw(); break;
     case APP_SETTINGS:
       setPin = String(1000 + (int)random(9000L));
       if (WiFi.status() == WL_CONNECTED) { server.begin(); serverOn = true; }
@@ -3299,6 +3446,40 @@ static void appLoop() {
       break;
     }
     case APP_SOUND:
+      if (sndPage == 0) {  // 허브
+        if (home) { openApp(APP_HOME); break; }
+        if (tap) {
+          for (int i = 0; i < 2; i++) if (ui::hit(ui::clHubRect(i, 2), tx, ty)) {
+            sndPage = i + 1;
+            if (sndPage == 2 && !Board::HAS_SPK) sndPage = 0;
+            sndDraw();
+            break;
+          }
+          lastInteract = millis();
+        } else if (idle > 180000UL) goStart();
+        break;
+      }
+      if (sndPage == 2) {  // 인터넷 라디오
+        if (home) { radioStop(); sndPage = 0; sndDraw(); break; }
+#ifdef BOARD_SQUARE4
+        if (radioState == 1 && millis() - radioConnAt > 20000UL) { radioState = 3; radioCmd = 2; }
+        static int lastRs = -1; static char lastTitle[120] = "";
+        if (radioState != lastRs || strcmp(lastTitle, radioTitle) != 0) {  // 상태·곡명이 바뀌면 화면 갱신
+          lastRs = radioState; strlcpy(lastTitle, radioTitle, sizeof lastTitle);
+          sndDraw();
+        }
+        if (radioState == 1 || radioState == 2) lastInteract = millis();  // 듣는 동안 화면 보호기로 넘어가지 않음
+        if (tap) {
+          bool done = false;
+          for (int i = 0; i < (int)radioList.size() && !done; i++) if (ui::hit(ui::radRow(i), tx, ty)) { radioPlay(i); sndDraw(); done = true; }
+          if (!done && ui::hit(ui::radStop(), tx, ty)) { radioCmd = 2; radioState = 0; radioTitle[0] = 0; sndDraw(); }
+          else if (!done && ui::hit(ui::radMinus(), tx, ty)) { if (sndVol > 1) sndVol--; prefs.putInt("svol", sndVol); radioVol(); sndDraw(); }
+          else if (!done && ui::hit(ui::radPlus(), tx, ty)) { if (sndVol < ui::SND_VOL_MAX) sndVol++; prefs.putInt("svol", sndVol); radioVol(); sndDraw(); }
+          lastInteract = millis();
+        }
+#endif
+        break;
+      }
       if (sndScan >= 0) {  // 핀 찾는 중
         int c[3];
         scanCombo(sndScan, c);
@@ -3322,7 +3503,7 @@ static void appLoop() {
         } else sndScan++;
         break;
       }
-      if (home) { openApp(APP_HOME); break; }
+      if (home) { sndPage = 0; sndDraw(); break; }
       if (tap) {
         bool redraw = true;
         if (ui::hit(ui::sndFind(), tx, ty)) { sndScan = 0; sndMsg = "핀 찾기를 시작해요"; redraw = false; lastInteract = millis(); }

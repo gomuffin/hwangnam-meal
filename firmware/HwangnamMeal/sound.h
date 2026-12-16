@@ -43,4 +43,47 @@ inline void renderSound(Spr& s, int wday, int vol, bool hasSpk, const char* msg)
   text(s, FONT_SMALL, hasSpk ? msg : "이 기기에는 스피커가 없어요", W / 2, H - 14, th.accent2, TD::middle_center);
 }
 
+
+// ---------------- 인터넷 라디오 ----------------
+static constexpr int RAD_MAX = 5;
+inline Btn radRow(int i) { return {16, 88 + i * 52, W - 32, 46}; }
+inline Btn radStop() { return {16, H - 76, 140, 60}; }
+inline Btn radMinus() { return {164, H - 76, 70, 60}; }
+inline Btn radPlus() { return {W - 86, H - 76, 70, 60}; }
+inline std::string radCut(Spr& s, const uint8_t* f, std::string t, int maxW) {
+  if (textW(s, f, t) <= maxW) return t;
+  while (t.size() > 3 && textW(s, f, t + "…") > maxW) {
+    size_t cut = t.size() - 1;
+    while (cut > 0 && (t[cut] & 0xC0) == 0x80) cut--;
+    t.erase(cut);
+  }
+  return t + "…";
+}
+// state: 0 대기, 1 연결 중, 2 재생 중, 3 실패
+inline void renderRadio(Spr& s, int wday, const std::vector<std::string>& names, int sel, int state, int vol, const std::string& title) {
+  const Theme& th = themeFor(wday);
+  drawBackground(s, th, 7412u);
+  appHeader(s, th, "인터넷 라디오", "");
+  if (names.empty()) text(s, FONT_BODY, "설정 페이지에서 방송을 추가하세요", W / 2, 200, WHITE, TD::middle_center);
+  for (int i = 0; i < (int)names.size() && i < RAD_MAX; i++) {
+    Btn b = radRow(i);
+    const bool on = i == sel && state != 0;
+    if (on) s.fillSmoothRoundRect(b.x, b.y, b.w, b.h, 16, th.accent2);
+    else { blendRoundRect(s, b.x, b.y, b.w, b.h, 16, WHITE, 40, 28); strokeRoundRect(s, b.x, b.y, b.w, b.h, 16, WHITE, 90, 30); }
+    const uint32_t tc = on ? th.bottom : WHITE;
+    s.fillTriangle(b.x + 22, b.y + b.h / 2 - 9, b.x + 22, b.y + b.h / 2 + 9, b.x + 38, b.y + b.h / 2, tc);
+    text(s, FONT_MENU, radCut(s, FONT_MENU, names[i], b.w - 80), b.x + 54, b.y + b.h / 2 + 1, tc, TD::middle_left);
+  }
+  const char* st[] = {"방송을 눌러 들어 보세요", "연결 중이에요…", "재생 중", "연결하지 못했어요. 주소를 확인해 보세요"};
+  text(s, FONT_SMALL, st[state < 0 || state > 3 ? 0 : state], W / 2, 360, state == 3 ? 0xFF8A8Au : th.accent2, TD::middle_center);
+  if (!title.empty()) text(s, FONT_MENU, radCut(s, FONT_MENU, title, W - 40), W / 2, 392, WHITE, TD::middle_center);
+  button(s, radStop(), "정지", FONT_LABEL, WHITE, 40, WHITE);
+  button(s, radMinus(), "-", FONT_HEAD, WHITE, 40, WHITE);
+  button(s, radPlus(), "+", FONT_HEAD, WHITE, 40, WHITE);
+  const int bx = radMinus().x + radMinus().w + 14, bw = radPlus().x - 14 - bx, by = H - 54;
+  s.fillSmoothRoundRect(bx, by, bw, 16, 8, mix(th.bottom, WHITE, 0.2f));
+  int fw = bw * vol / SND_VOL_MAX;
+  if (fw > 0) s.fillSmoothRoundRect(bx, by, fw < 16 ? 16 : fw, 16, 8, th.accent2);
+}
+
 }  // namespace ui

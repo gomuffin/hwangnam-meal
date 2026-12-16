@@ -53,6 +53,8 @@ jobs:
           arduino-cli core update-index --additional-urls "$ESP32_INDEX"
           arduino-cli core install "esp32:esp32@$ESP32_CORE" --additional-urls "$ESP32_INDEX"
           arduino-cli lib install "LovyanGFX@1.2.7" "ArduinoJson@7.2.1"
+          arduino-cli config set library.enable_unsafe_install true
+          arduino-cli lib install --git-url "https://github.com/schreibfaul1/ESP32-audioI2S.git#3.4.7"
 
       - name: 컴파일 (7인치, 4인치)
         run: |
