@@ -45,8 +45,8 @@ inline void renderSound(Spr& s, int wday, int vol, bool hasSpk, const char* msg)
 
 
 // ---------------- 인터넷 라디오 ----------------
-static constexpr int RAD_MAX = 5;
-inline Btn radRow(int i) { return {16, 88 + i * 52, W - 32, 46}; }
+static constexpr int RAD_MAX = 12;  // 2열 x 6줄
+inline Btn radRow(int i) { return {16 + (i % 2) * 232, 84 + (i / 2) * 42, 216, 38}; }
 inline Btn radStop() { return {16, H - 76, 140, 60}; }
 inline Btn radMinus() { return {164, H - 76, 70, 60}; }
 inline Btn radPlus() { return {W - 86, H - 76, 70, 60}; }
@@ -68,11 +68,11 @@ inline void renderRadio(Spr& s, int wday, const std::vector<std::string>& names,
   for (int i = 0; i < (int)names.size() && i < RAD_MAX; i++) {
     Btn b = radRow(i);
     const bool on = i == sel && state != 0;
-    if (on) s.fillSmoothRoundRect(b.x, b.y, b.w, b.h, 16, th.accent2);
-    else { blendRoundRect(s, b.x, b.y, b.w, b.h, 16, WHITE, 40, 28); strokeRoundRect(s, b.x, b.y, b.w, b.h, 16, WHITE, 90, 30); }
+    if (on) s.fillSmoothRoundRect(b.x, b.y, b.w, b.h, 14, th.accent2);
+    else { blendRoundRect(s, b.x, b.y, b.w, b.h, 14, WHITE, 40, 28); strokeRoundRect(s, b.x, b.y, b.w, b.h, 14, WHITE, 90, 30); }
     const uint32_t tc = on ? th.bottom : WHITE;
-    s.fillTriangle(b.x + 22, b.y + b.h / 2 - 9, b.x + 22, b.y + b.h / 2 + 9, b.x + 38, b.y + b.h / 2, tc);
-    text(s, FONT_MENU, radCut(s, FONT_MENU, names[i], b.w - 80), b.x + 54, b.y + b.h / 2 + 1, tc, TD::middle_left);
+    s.fillTriangle(b.x + 12, b.y + b.h / 2 - 7, b.x + 12, b.y + b.h / 2 + 7, b.x + 24, b.y + b.h / 2, tc);
+    text(s, FONT_MENU, radCut(s, FONT_MENU, names[i], b.w - 44), b.x + 32, b.y + b.h / 2 + 1, tc, TD::middle_left);
   }
   const char* st[] = {"방송을 눌러 들어 보세요", "연결 중이에요…", "재생 중", "연결하지 못했어요. 주소를 확인해 보세요"};
   text(s, FONT_SMALL, st[state < 0 || state > 3 ? 0 : state], W / 2, 360, state == 3 ? 0xFF8A8Au : th.accent2, TD::middle_center);
