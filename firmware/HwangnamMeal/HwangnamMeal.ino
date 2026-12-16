@@ -3229,15 +3229,30 @@ static String radioResolve(const std::string& u) {
   http.end();
   if (body.isEmpty()) { snprintf(radioInfo, sizeof radioInfo, "주소 받기 실패 (HTTP %d)", code); return ""; }
   if (kbs) {
-    int k = body.indexOf("\"service_url\"");
-    if (k < 0) { snprintf(radioInfo, sizeof radioInfo, "KBS 응답에 주소가 없음"); return ""; }
-    int a = body.indexOf('"', body.indexOf(':', k) + 1);
-    int b = a < 0 ? -1 : body.indexOf('"', a + 1);
-    if (a < 0 || b < 0) return "";
-    String r = body.substring(a + 1, b);
-    r.replace("\\/", "/");
-    r.replace("\\u0026", "&");
-    return r;
+    // 응답: channel.item[] 중 media_type이 "radio"인 항목의 service_url(보이는 라디오 영상은 제외)
+    String best, first;
+    JsonDocument doc;
+    if (!deserializeJson(doc, body)) {
+      JsonArray items = doc["channel"]["item"].as<JsonArray>();
+      for (JsonObject it : items) {
+        String su = it["service_url"] | "";
+        if (su.isEmpty()) continue;
+        if (first.isEmpty()) first = su;
+        String mt = it["media_type"] | "";
+        if (mt == "radio" && best.isEmpty()) best = su;
+      }
+    }
+    if (best.isEmpty()) best = first;
+    if (best.isEmpty()) {  // 구조가 달라졌을 때를 대비해 글자에서 직접 찾음
+      int k = body.indexOf("\"service_url\"");
+      int a = k < 0 ? -1 : body.indexOf('"', body.indexOf(':', k) + 1);
+      int b = a < 0 ? -1 : body.indexOf('"', a + 1);
+      if (a >= 0 && b >= 0) best = body.substring(a + 1, b);
+    }
+    if (best.isEmpty()) { snprintf(radioInfo, sizeof radioInfo, "KBS 응답에 주소가 없음"); return ""; }
+    best.replace("\\/", "/");
+    best.replace("\\u0026", "&");
+    return best;
   }
   body.trim();
   if (body.startsWith("\"")) body = body.substring(1, body.length() - 1);
