@@ -3134,6 +3134,10 @@ static void sndPlay(int k) {
     for (int i = 0; i < 7; i++) { spkTone(M[i], i == 6 ? 520 : 260); spkTone(0, 40); }
   }
   spkTone(0, 80);
+#ifdef BOARD_SQUARE4
+  spk.end();  // 재생이 끝나면 I2S를 꺼서 앰프에 클럭이 계속 가지 않게 함(고주파 잡음 방지)
+  spkOn = false;
+#endif
 }
 
 // ---------------- 앱 전환 ----------------
