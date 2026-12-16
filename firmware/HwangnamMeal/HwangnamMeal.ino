@@ -3202,7 +3202,7 @@ static void radioStart() {
   radioRun = true;
   radioState = 0;
   radioVolReq = sndVol * 2;
-  xTaskCreatePinnedToCore(radioTaskFn, "radio", 16384, nullptr, 3, &radioTask, 0);
+  xTaskCreatePinnedToCore(radioTaskFn, "radio", 16384, nullptr, 6, &radioTask, 0);
 }
 static void radioStop() {
   if (!radioTask) return;
@@ -4008,7 +4008,13 @@ void loop() {
   static uint32_t lastResync = 0;
   // 화면 신호 재시작은 순간적으로 화면이 깜빡이므로 자주 하지 않음:
   // 네트워크 작업(Wi-Fi 변화, 노션 받기)이 끝난 뒤 한 번, 그 밖에는 가끔만 바로잡음
-  if ((resyncReqAt && millis() - resyncReqAt > 1500) || millis() - lastResync > 30000UL) {
+#ifdef BOARD_SQUARE4
+  // 라디오 재생 중에는 화면 신호를 다시 맞추는 작업이 소리를 끊을 수 있어 건너뜀
+  const bool radioBusy = radioTask && radioState >= 1;
+#else
+  const bool radioBusy = false;
+#endif
+  if (!radioBusy && ((resyncReqAt && millis() - resyncReqAt > 1500) || millis() - lastResync > 30000UL)) {
     resyncReqAt = 0;
     lastResync = millis();
     board.resync();
