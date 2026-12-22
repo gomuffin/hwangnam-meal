@@ -3178,6 +3178,7 @@ static void radioTaskFn(void*) {
     if (m.e == Audio::evt_streamtitle && m.s) strlcpy(radioTitle, m.s, sizeof radioTitle);
     else if (m.e == Audio::evt_info && m.msg && m.msg[0]) strlcpy(radioInfo, m.msg, sizeof radioInfo);
   };
+  uint32_t playAt = 0; bool diagDone = true;
   while (radioRun) {
     int c = radioCmd;
     if (c) {
@@ -3187,7 +3188,15 @@ static void radioTaskFn(void*) {
       else if (c == 3) a->setVolume(radioVolReq);
     }
     a->loop();
-    if (radioState == 1 && a->isRunning()) radioState = 2;
+    if (radioState == 1 && a->isRunning()) { radioState = 2; playAt = millis(); diagDone = false; }
+    if (radioState == 2 && !diagDone && millis() - playAt > 4000) {  // 재생 4초 뒤 상태를 한 번 표시(소리 문제 확인용)
+      diagDone = true;
+      if (!radioTitle[0]) {
+        uint32_t fill = a->inBufferFilled(), fr = a->inBufferFree();
+        snprintf(radioTitle, sizeof radioTitle, "%s %ukbps 버퍼%u%% 볼륨%u", a->getCodecname(), (unsigned)(a->getBitRate() / 1000),
+                 (unsigned)(fill * 100ULL / (fill + fr + 1)), (unsigned)a->getVolume());
+      }
+    }
     vTaskDelay(1);
   }
   a->stopSong();
