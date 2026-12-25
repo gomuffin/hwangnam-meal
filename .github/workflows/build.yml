@@ -55,6 +55,12 @@ jobs:
           arduino-cli lib install "LovyanGFX@1.2.7" "ArduinoJson@7.2.1"
           arduino-cli config set library.enable_unsafe_install true
           arduino-cli lib install --git-url "https://github.com/schreibfaul1/ESP32-audioI2S.git#3.4.4"
+          # HLS 방송 끊김 방지: 재생 전 미리 채우는 양과 다음 조각을 미리 받는 기준을 키움(입력 버퍼는 약 650KB)
+          AUD=$(find ~/Arduino/libraries -maxdepth 1 -iname "ESP32-audioI2S*" | head -1)/src/Audio.cpp
+          grep -c "InBuff.bufferFilled() < 50000" "$AUD"
+          grep -c "InBuff.bufferFilled() > m_pwsHLS.maxFrameSize && !m_f_stream" "$AUD"
+          sed -i 's/InBuff.bufferFilled() < 50000/InBuff.bufferFilled() < 420000/; s/InBuff.bufferFilled() > m_pwsHLS.maxFrameSize \&\& !m_f_stream/InBuff.bufferFilled() > 120000 \&\& !m_f_stream/' "$AUD"
+          grep -n "bufferFilled() < 420000\|bufferFilled() > 120000 && !m_f_stream" "$AUD"
 
       - name: 컴파일 (7인치, 4인치)
         run: |
