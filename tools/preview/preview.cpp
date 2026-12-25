@@ -81,7 +81,7 @@ int main(int argc, char** argv) {
 
   // ---- 메뉴와 앱 화면
   ui::renderMenu(s, 1, "12월 7일 월요일", 11, 52); dump(s, out + "/home.rgb");
-  { std::vector<std::string> nm = {"KBS 클래식FM","KBS 쿨FM","MBC FM4U","SBS 파워FM","CBS 표준FM","CBS 음악FM","EBS FM","YTN 뉴스FM","TBS FM","국악방송","안동MBC FM4U","SomaFM Groove Salad"}; ui::renderRadio(s, 2, nm, 0, 2, 6, "Artist - 노래 제목 Song Title"); dump(s, out + "/rad.rgb"); }
+  { std::vector<std::string> nm = {"KBS 클래식FM","KBS 쿨FM","MBC FM4U","SBS 파워FM","CBS 표준FM","CBS 음악FM","EBS FM","YTN 뉴스FM","TBS FM","국악방송","안동MBC FM4U","SomaFM Groove Salad"}; ui::renderRadio(s, 2, nm, 0, 2, 6, "Artist - 노래 제목 Song Title", "버퍼 72% · 신호 -61"); dump(s, out + "/rad.rgb"); }
   { static const char* N[2] = {"소리 테스트", "인터넷 라디오"}; static const char* D[2] = {"스피커가 나오는지 확인", "방송 듣기"}; ui::renderClassHub(s, 2, N, D, 2, "소리"); dump(s, out + "/hub.rgb"); }
   ui::renderSound(s, 2, 6, true, "버튼을 눌러 소리를 들어 보세요"); dump(s, out + "/snd.rgb");
   ui::renderMenu(s, 2, "12월 16일 수요일", 20, 15); dump(s, out + "/menu.rgb");

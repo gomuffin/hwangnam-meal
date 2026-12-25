@@ -3135,7 +3135,9 @@ static std::vector<RadioSt> radioList;
 static int radioSel = -1;
 static volatile int radioState = 0;  // 0 대기, 1 연결 중, 2 재생 중, 3 실패
 static char radioTitle[120] = "";
-static char radioInfo[100] = "";  // 마지막 상태 메시지(연결이 안 될 때 이유 표시용)
+static char radioInfo[100] = "";
+static char radioStat[48] = "";  // "버퍼 N% · 신호 -NN"
+static volatile int radioBufPct = -1;  // 입력 버퍼가 찬 비율(%), 끊김 원인 확인용  // 마지막 상태 메시지(연결이 안 될 때 이유 표시용)
 static uint32_t radioConnAt = 0;
 static void radioLoadList() {
   radioList.clear();
@@ -3188,6 +3190,7 @@ static void radioTaskFn(void*) {
       else if (c == 3) a->setVolume(radioVolReq);
     }
     a->loop();
+    { static uint32_t bt = 0; if (millis() - bt > 500) { bt = millis(); uint32_t f = a->inBufferFilled(), fr = a->inBufferFree(); radioBufPct = (int)(f * 100ULL / (f + fr + 1)); } }
     if (radioState == 1 && a->isRunning()) { radioState = 2; playAt = millis(); diagDone = false; }
     if (radioState == 2 && !diagDone && millis() - playAt > 4000) {  // 재생 4초 뒤 상태를 한 번 표시(소리 문제 확인용)
       diagDone = true;
@@ -3293,7 +3296,7 @@ static void sndDraw() {
     static const char* D[2] = {"스피커가 나오는지 확인", "방송 듣기"};
     ui::renderClassHub(*frame, nowWday(), N, D, 2, "소리");
   } else if (sndPage == 1) ui::renderSound(*frame, nowWday(), sndVol, Board::HAS_SPK, sndMsg);
-  else ui::renderRadio(*frame, nowWday(), radioNames(), radioSel, radioState, sndVol, std::string(radioState == 3 ? radioInfo : radioTitle));
+  else ui::renderRadio(*frame, nowWday(), radioNames(), radioSel, radioState, sndVol, std::string(radioState == 3 ? radioInfo : radioTitle), std::string(radioStat));
   presentAll();
 }
 static void sndPlay(int k) {
@@ -3496,6 +3499,15 @@ static void appLoop() {
           lastRs = radioState; strlcpy(lastTitle, radioTitle, sizeof lastTitle); strlcpy(lastInfo, radioInfo, sizeof lastInfo);
           sndDraw();
         }
+        if (radioState == 2) {  // 3초마다 버퍼·신호 세기를 아래 줄에만 갱신(전체 화면을 다시 보내지 않음)
+          static uint32_t lastStat = 0;
+          if (millis() - lastStat > 3000) {
+            lastStat = millis();
+            snprintf(radioStat, sizeof radioStat, "버퍼 %d%% · 신호 %d", (int)radioBufPct, (int)WiFi.RSSI());
+            ui::renderRadio(*frame, nowWday(), radioNames(), radioSel, radioState, sndVol, std::string(radioTitle), std::string(radioStat));
+            presentRect(0, 344, Board::W, 32);
+          }
+        } else radioStat[0] = 0;
         if (radioState == 1 || radioState == 2) lastInteract = millis();  // 듣는 동안 화면 보호기로 넘어가지 않음
         if (tap) {
           bool done = false;

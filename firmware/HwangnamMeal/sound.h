@@ -60,7 +60,7 @@ inline std::string radCut(Spr& s, const uint8_t* f, std::string t, int maxW) {
   return t + "…";
 }
 // state: 0 대기, 1 연결 중, 2 재생 중, 3 실패
-inline void renderRadio(Spr& s, int wday, const std::vector<std::string>& names, int sel, int state, int vol, const std::string& title) {
+inline void renderRadio(Spr& s, int wday, const std::vector<std::string>& names, int sel, int state, int vol, const std::string& title, const std::string& extra = "") {
   const Theme& th = themeFor(wday);
   drawBackground(s, th, 7412u);
   appHeader(s, th, "인터넷 라디오", "");
@@ -75,7 +75,8 @@ inline void renderRadio(Spr& s, int wday, const std::vector<std::string>& names,
     text(s, FONT_MENU, radCut(s, FONT_MENU, names[i], b.w - 44), b.x + 32, b.y + b.h / 2 + 1, tc, TD::middle_left);
   }
   const char* st[] = {"방송을 눌러 들어 보세요", "연결 중이에요…", "재생 중", "연결하지 못했어요. 주소를 확인해 보세요"};
-  text(s, FONT_SMALL, st[state < 0 || state > 3 ? 0 : state], W / 2, 360, state == 3 ? 0xFF8A8Au : th.accent2, TD::middle_center);
+  const std::string stTxt = (state == 2 && !extra.empty()) ? std::string(st[2]) + " · " + extra : std::string(st[state < 0 || state > 3 ? 0 : state]);
+  text(s, FONT_SMALL, stTxt, W / 2, 360, state == 3 ? 0xFF8A8Au : th.accent2, TD::middle_center);
   if (!title.empty()) text(s, FONT_MENU, radCut(s, FONT_MENU, title, W - 40), W / 2, 392, WHITE, TD::middle_center);
   button(s, radStop(), "정지", FONT_LABEL, WHITE, 40, WHITE);
   button(s, radMinus(), "-", FONT_HEAD, WHITE, 40, WHITE);
