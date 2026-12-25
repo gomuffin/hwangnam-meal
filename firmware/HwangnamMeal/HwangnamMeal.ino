@@ -3214,7 +3214,7 @@ static void radioStart() {
   radioRun = true;
   radioState = 0;
   radioVolReq = sndVol * 2;
-  xTaskCreatePinnedToCore(radioTaskFn, "radio", 16384, nullptr, 6, &radioTask, 0);
+  xTaskCreatePinnedToCore(radioTaskFn, "radio", 16384, nullptr, 6, &radioTask, 1);  // Wi-Fi 처리와 겹치지 않게 코어1
 }
 static void radioStop() {
   if (!radioTask) return;
